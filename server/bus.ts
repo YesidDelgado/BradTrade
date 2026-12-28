@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { LiveQuote, Notice } from "../shared/types.ts";
 
-export type Topic = "estado" | "mercado" | "ordenes" | "senales" | "estrategias" | "avisos" | "ia" | "noticias" | "auditoria";
+export type Topic = "estado" | "mercado" | "ordenes" | "senales" | "estrategias" | "avisos" | "ia" | "noticias" | "auditoria" | "laboratorio";
 /** Avisos internos que la interfaz recibe en vivo. */
 export type BusEvent = { type: "cambio"; what: Topic } | { type: "aviso"; notice: Notice } | { type: "vela"; quote: LiveQuote };
 export type Bus = { emit(e: BusEvent): void; changed(...what: Topic[]): void; on(fn: (e: BusEvent) => void): () => void };

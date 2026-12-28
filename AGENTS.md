@@ -2,12 +2,13 @@
 
 Aplicación local de trading algorítmico: servidor Fastify en TypeScript (Node lo ejecuta sin compilar), interfaz React con Vite y datos en SQLite (`node:sqlite`).
 
-- `shared/types.ts`: contratos entre servidor e interfaz. `shared/indicators.ts`, `patterns.ts`, `strategies.ts`, `stats.ts`: cálculo puro, sin red ni base.
+- `shared/types.ts`: contratos entre servidor e interfaz. `shared/indicators.ts`, `patterns.ts`, `strategies.ts`, `stats.ts`, `options.ts` (duración y horario de las opciones): cálculo puro, sin red ni base.
 - `server/app.ts`: arma los módulos, el ciclo de fondo, la seguridad local y las rutas.
 - `server/exec/engine.ts`: única puerta de órdenes hacia el bróker. `server/exec/risk.ts`: reglas de riesgo.
 - `server/broker/types.ts`: contrato de un bróker. `server/broker/iqoption/`: sesión, conexión y lectura de mensajes. `server/broker/public-data.ts`: precios públicos de Binance, solo consulta.
 - `server/robot.ts`: ciclo por vela y modos de autonomía. `server/account.ts`: DEMO, REAL y su habilitación.
 - `server/quant/`: escáner, lectura técnica y pruebas históricas. `server/market/`: velas, calendario y noticias.
+- `server/lab/`: laboratorio. `study.ts` mide reglas, `worker.ts` lo hace en otro hilo y `lab.ts` las prueba y retira en DEMO.
 - `server/ai/`: proveedores, enrutador y agentes. `server/vault.ts`: cifrado.
 - `server/migrations/`: una por cambio de esquema. Las publicadas no se editan; se agrega otra.
 - `web/src/pages/`: una por módulo. `tests/fake.ts`: servicios ficticios, solo para pruebas.
@@ -19,7 +20,8 @@ Aplicación local de trading algorítmico: servidor Fastify en TypeScript (Node 
 3. BradTrade abre siempre en DEMO y con REAL bloqueada. Nada cambia de cuenta por su cuenta. El conector de cada entorno solo usa su tipo de saldo.
 4. REAL solo admite modalidades con una operación ya cerrada en DEMO y la versión de estrategia autorizada.
 5. Sin martingala: el monto nunca depende de haber perdido.
-6. La IA lee, explica, propone o veta. No calcula indicadores, no ve claves ni sesiones y no tiene herramienta para enviar o aprobar.
+6. La IA lee, explica, propone o veta. No calcula indicadores, no ve claves ni sesiones y no tiene herramienta para enviar o aprobar. Puede sugerir reglas al laboratorio; decide la medición.
+   El laboratorio crea, activa y retira solo sus propias estrategias y solo en DEMO.
 7. Las claves y la sesión no se escriben en claro, ni en registros, ni se devuelven a la interfaz.
 8. El servidor escucha solo en `127.0.0.1` y no cierra procesos ajenos.
 9. No se inventan precios, probabilidades ni resultados. Lo que no se sabe se muestra como desconocido.
@@ -29,7 +31,7 @@ Aplicación local de trading algorítmico: servidor Fastify en TypeScript (Node 
 
 - El código corre con borrado de tipos: sin `enum`, sin propiedades en el constructor e importaciones con extensión `.ts`.
 - Una estrategia usa solo datos hasta la vela que evalúa: la misma función sirve para operar y para las pruebas históricas. `tests/quant.test.ts` lo comprueba.
-- Los mensajes de IQ Option no están documentados: valida cada campo en `parse.ts` y trata lo desconocido como error.
+- Los mensajes de IQ Option no están documentados: valida cada campo en `parse.ts` y trata lo desconocido como error. El mismo dato llega en unidades distintas según el mensaje (`amount` en millonésimas, `sum` en dinero).
 - La política de contenido prohíbe scripts y estilos en línea en el HTML.
 - Textos en español, cortos y sin jerga. Verde y rojo son ganancia y pérdida; el turquesa de la marca es para acciones.
 - Si cambia lo que ve la persona, actualiza `docs/` y `CHANGELOG.md`.

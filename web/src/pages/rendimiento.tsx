@@ -12,7 +12,7 @@ export function Rendimiento() {
   const p = r.data;
   const m = p?.metrics;
   return (
-    <Page title="Rendimiento" note="Solo cuenta operaciones cerradas con resultado confirmado." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
+    <Page title="Resultados" note="Solo cuenta operaciones cerradas con resultado confirmado." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
       <Wait r={r} />
       {p && !m?.trades && <Empty title={"Sin operaciones cerradas en " + envName(env)}>Aquí verás qué instrumentos, horas y estrategias suman o restan.</Empty>}
       {p && !!m?.trades && (

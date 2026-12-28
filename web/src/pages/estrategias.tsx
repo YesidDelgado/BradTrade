@@ -2,16 +2,17 @@ import { Copy, History, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { defaults, KINDS, STRATEGIES } from "../../../shared/strategies.ts";
 import { MODE_LABEL, OPTION_KINDS, tfLabel, TIMEFRAMES, type BacktestResult, type OptionKind, type Performance, type Strategy, type StrategyInput, type StrategyKind, type StrategyVersion, type Timeframe } from "../../../shared/types.ts";
-import { api, post, put, useApi } from "../api.ts";
+import { api, post, put, useApi, useAppState } from "../api.ts";
 import { dt, pct, signed, tone } from "../format.ts";
 import { go } from "../nav.ts";
 import { MultiPick, useInstruments } from "../pickers.tsx";
 import { ActionButton, Banner, Button, Dialog, errText, Field, Num, Page, Switch, Tag, useToast, Wait } from "../ui.tsx";
 
-const BLANK = (): StrategyInput => ({ name: "", kind: "medias", params: defaults("medias"), timeframe: 300, instruments: [], direction: "ambas", minConfirm: 2, holdCandles: 3, mode: "digital" });
+const BLANK = (): StrategyInput => ({ name: "", kind: "medias", params: defaults("medias"), timeframe: 300, instruments: [], direction: "ambas", minConfirm: 2, holdCandles: 3, mode: "binary" });
 export const paramText = (s: Pick<StrategyInput, "kind" | "params">) => STRATEGIES[s.kind].params.map((p) => p.label + " " + s.params[p.key]).join(", ");
 
 export function Estrategias() {
+  const app = useAppState();
   const r = useApi<Strategy[]>("/api/estrategias", "estrategias");
   const tests = useApi<BacktestResult[]>("/api/pruebas").data ?? [];
   const demo = useApi<Performance>("/api/rendimiento?env=demo", "ordenes").data;
@@ -23,7 +24,7 @@ export function Estrategias() {
   return (
     <Page
       title="Estrategias"
-      note="La misma regla sirve para la prueba histórica y para operar. Cada edición crea una versión; REAL solo usa la que tú autorices."
+      note="La misma regla sirve para la prueba histórica y para operar. Cada edición crea una versión; REAL solo usa la que tú autorices. Las iniciales son ejemplos: con sus valores de fábrica no han demostrado ganar."
       actions={
         <Button kind="primary" icon={<Plus />} onClick={() => setEditing({ id: null, data: BLANK(), realVersion: null })}>
           Nueva estrategia
@@ -31,6 +32,7 @@ export function Estrategias() {
       }
     >
       <Wait r={r} />
+      {app.lab.on && <Banner tone="info">El laboratorio está encendido y maneja el robot en DEMO. Si activas aquí una estrategia tuya, operará al mismo tiempo.</Banner>}
       <div className="card">
         <div className="scroll">
           <table className="table">
@@ -55,7 +57,7 @@ export function Estrategias() {
                 return (
                   <tr key={s.id}>
                     <td>
-                      <strong>{s.name}</strong> <span className="hint">v{s.version}</span>
+                      <strong>{s.name}</strong> <span className="hint">v{s.version}</span> {s.origin === "laboratorio" && <Tag title="La maneja el laboratorio. Si la editas o la apagas, deja de medirla.">Laboratorio</Tag>}
                       <p className="hint">{paramText(s)}</p>
                     </td>
                     <td className="nowrap">

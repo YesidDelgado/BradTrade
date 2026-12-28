@@ -5,6 +5,7 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { BrokerState, BrokerStatus, Env, OptionKind } from "../../../shared/types.ts";
+import { DURATIONS, expiryFor, lastsAsPlanned } from "../../../shared/options.ts";
 import type { Bus } from "../../bus.ts";
 import type { Config } from "../../config.ts";
 import { now, type Db, type Secrets } from "../../db.ts";
@@ -41,6 +42,8 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
   let message: string | null = null;
   let user: Profile | null = null;
   let balance: parse.Balance | null = null;
+  let balanceAt: string | null = null;
+  let missed = 0;
   let latency: number | null = null;
   let connectedAt: string | null = null;
   let reconnects = 0;
@@ -162,6 +165,8 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
         return;
       }
       balance = await readBalance(r.s);
+      balanceAt = now();
+      missed = 0;
       if (mine !== generation) return r.s.close();
       user = r.profile;
       socket = r.s;
@@ -221,11 +226,20 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
       const before = balance;
       latency = Date.now() - at;
       balance = b;
+      balanceAt = now();
+      missed = 0;
       if (before?.amount !== b.amount) db.run("UPDATE accounts SET balance=? WHERE env=?", b.amount, env);
       changed();
     } catch (e) {
-      if (s === socket) lost(errorText(e));
+      // Una lectura perdida no es una caída: se corta a la segunda seguida, o si la conexión ya se cerró.
+      if (s === socket && (++missed >= 2 || !s.isOpen())) lost(errorText(e));
     }
+  }
+  /** El saldo cambia al abrir y al cerrar: se lee enseguida y otra vez poco después, por si IQ Option tarda en anotarlo. */
+  const rereads: NodeJS.Timeout[] = [];
+  function reread() {
+    rereads.splice(0).forEach(clearTimeout);
+    for (const ms of [250, 2_500]) rereads.push(setTimeout(() => void check(), ms));
   }
 
   // ---------- datos ----------
@@ -266,11 +280,15 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
       const [b] = parse.parseBalances([m.msg.current_balance]);
       if (b && balance && b.id === balance.id) {
         balance = { ...balance, amount: b.amount };
+        balanceAt = now();
         changed();
       }
     }
   }
-  const emitClosed = (c: OrderClosed) => closedFns.forEach((f) => f(c));
+  const emitClosed = (c: OrderClosed) => {
+    closedFns.forEach((f) => f(c));
+    reread();
+  };
 
   async function digitalPayout(active: number): Promise<number | null> {
     const have = payouts.get(active);
@@ -322,13 +340,14 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
     if (s.clockAge() > 10_000) throw new BrokerError("validacion", "El reloj de IQ Option no llega: conexión poco fiable.");
     const active = activeOf(o.instrumentId);
     const minutes = o.durationSec / 60;
-    if (!parse.DURATIONS[o.kind].includes(minutes)) throw new BrokerError("validacion", "Esa duración no existe para esta modalidad.");
+    if (!DURATIONS[o.kind].includes(minutes)) throw new BrokerError("validacion", "Esa duración no existe para esta modalidad.");
     if (!(o.amount > 0) || !Number.isFinite(o.amount)) throw new BrokerError("validacion", "Monto no válido.");
     // Se vuelve a leer el saldo: el tipo de cuenta se comprueba en cada orden, no se recuerda.
     const b = await readBalance(s);
     if (b.id !== balance?.id) throw new BrokerError("validacion", "El saldo " + label + " cambió de identificador. Reconecta antes de operar.");
     if (b.amount < o.amount) throw new BrokerError("validacion", "Saldo insuficiente.");
-    const expiry = parse.expiryFor(o.kind, s.now() / 1000, o.durationSec);
+    const expiry = expiryFor(o.kind, s.now() / 1000, o.durationSec);
+    if (o.exact && !lastsAsPlanned(o.kind, s.now() / 1000, o.durationSec)) throw new BrokerError("validacion", "El vencimiento más cercano no dura lo que pide la estrategia.");
     const guard = () => {
       if (s !== socket) throw new BrokerError("validacion", "La conexión cambió.");
       o.guard();
@@ -355,6 +374,7 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
     }
     const value = isObj(m) && typeof m.value === "number" ? m.value : null;
     const exp = isObj(m) && typeof m.exp === "number" ? m.exp : expiry;
+    reread();
     return { brokerId: String(id), balanceId: b.id, expiryAt: exp * 1000, openPrice: value };
   }
 
@@ -428,6 +448,7 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
       user: user && ssid ? { name: user.name, idMask: "…" + user.userId.slice(-4) } : null,
       balance: balance && ssid ? balance.amount : null,
       currency: balance?.currency ?? null,
+      balanceAt: balance && ssid ? balanceAt : null,
       accountVerified: state === "conectado" && balance?.type === BALANCE_TYPE[env],
       latencyMs: state === "conectado" ? latency : null,
       connectedAt: state === "conectado" ? connectedAt : null,
@@ -586,6 +607,7 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
   };
   function drop() {
     generation++;
+    rereads.splice(0).forEach(clearTimeout);
     clearTimeout(retry);
     clearInterval(beat);
     const s = socket;

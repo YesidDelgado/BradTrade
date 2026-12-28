@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { digitalInstrument, expiryFor, merge, parseBalances, parseCandle, parseDigitalPayout, parseOptionRow, parseOptions, parsePosition } from "../server/broker/iqoption/parse.ts";
+import { aligned, expiryFor, lastsAsPlanned, openHours } from "../shared/options.ts";
+import { digitalInstrument, merge, parseBalances, parseCandle, parseDigitalPayout, parseOptionRow, parseOptions, parsePosition } from "../server/broker/iqoption/parse.ts";
 import { domainMatches, parsePasted } from "../server/broker/iqoption/session.ts";
 import { blackout, localParts, londonHolidays, nyseHolidays, sessions, zoned } from "../server/market/calendar.ts";
 import { parseFeed } from "../server/market/news.ts";
@@ -8,6 +9,25 @@ import { problem } from "../scripts/scan.ts";
 
 const SITE = "https://iqoption.com";
 const ID = "valor-de-sesion-0001";
+
+test("una orden dura lo que la estrategia probó, o no se envía", () => {
+  const q = 1_700_000_100 - (1_700_000_100 % 3600);
+  assert.equal(aligned("binary", q, 900), true);
+  assert.equal(aligned("binary", q + 300, 900), false, "a mitad del cuarto de hora no hay opción de 15 min exactos");
+  assert.equal(aligned("binary", q + 900, 3600), true);
+  assert.equal(aligned("digital", q + 600, 900), false);
+  assert.equal(aligned("turbo", q + 300, 300), true);
+  assert.equal(lastsAsPlanned("binary", q + 20, 900), true);
+  assert.equal(lastsAsPlanned("digital", q + 350, 900), false, "así se perdía: 15 min en la prueba, 9 en la cuenta");
+});
+
+test("las horas de venta salen de las franjas, con una hora de margen al cierre", () => {
+  const d = 86_400 * 19_000;
+  const open = openHours([[d + 2 * 3600, d + 19.5 * 3600]])!;
+  assert.deepEqual([1, 2, 12, 18, 19, 21].map((h) => open(d + 86_400 * 30 + h * 3600)), [false, true, true, true, false, false]);
+  assert.equal(openHours([[d, d + 86_400]]), undefined, "abierto todo el día: nada que filtrar");
+  assert.equal(openHours([]), undefined);
+});
 
 test("la sesión se toma de la cookie, del encabezado o de cURL, solo de IQ Option", () => {
   assert.equal(parsePasted("  " + ID + " ", SITE), ID);
@@ -33,6 +53,14 @@ test("las respuestas raras no se toman por buenas", () => {
   assert.equal(parsePosition({ status: "closed", instrument_type: "digital-option" }), null, "sin montos no hay resultado");
   assert.equal(parseOptionRow({ id: 1, amount: 1, win: "win" }, true)!.closed, null, "ganada sin monto: no se adivina");
   assert.equal(parseOptionRow({ id: 1, amount: 2, win: "loose" }, true)!.closed!.pnl, -2);
+  // Mensajes reales del 2026-12-28: el mismo cierre en dos unidades.
+  const event = parseOptionRow({ id: 9, active_id: 1861, value: "1.066735", exp_value: 1066770, dir: "call", amount: 1000000, win: "win", win_amount: "1.89", sum: "1" }, true)!;
+  assert.deepEqual([event.amount, event.closed!.pnl, event.closed!.openPrice, event.closed!.closePrice], [1, 0.89, 1.066735, 1.06677]);
+  const listed = parseOptionRow({ id: [9], active_id: 1861, amount: 1, exp_value: 1066770, win_amount: 1.89, win: "win" }, true)!;
+  assert.deepEqual([listed.closed!.pnl, listed.closed!.closePrice], [0.89, null]);
+  const open = parseOptionRow({ id: 9, active_id: 1862, amount: 1000000, sum: 1, dir: "call", created: 1798478131 }, false)!;
+  assert.equal(open.amount, 1, "una orden sin confirmar se busca por su monto real");
+  assert.deepEqual([parseOptionRow({ id: 9, amount: 1000000, win: "loose" }, true)!.amount, parseOptionRow({ id: 9, amount: 1000000, win: "loose" }, true)!.closed], [null, null], "sin el monto real no se adivina");
 });
 
 test("un activo con varias modalidades queda en un solo instrumento", () => {

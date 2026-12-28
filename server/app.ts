@@ -15,7 +15,7 @@ import { AGENT_IDS, createAgents } from "./ai/agents.ts";
 import { createAi } from "./ai/providers.ts";
 import { createBackup } from "./backup.ts";
 import { createIqConnector } from "./broker/iqoption/connector.ts";
-import { DURATIONS } from "./broker/iqoption/parse.ts";
+import { DURATIONS, openHours } from "../shared/options.ts";
 import { createPublicFeed } from "./broker/public-data.ts";
 import { BrokerError } from "./broker/types.ts";
 import { createBus } from "./bus.ts";
@@ -26,6 +26,7 @@ import { createEngine } from "./exec/engine.ts";
 import { createRisk } from "./exec/risk.ts";
 import { sessions } from "./market/calendar.ts";
 import { createHub } from "./market/hub.ts";
+import { createLab } from "./lab/lab.ts";
 import { createNews } from "./market/news.ts";
 import { CHANNELS, createNotices } from "./notices.ts";
 import { performance } from "./performance.ts";
@@ -83,7 +84,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export type AppOptions = { masterKey?: Buffer; loginArgs?: string[]; retryMs?: number; /** Las pruebas llevan el ciclo a mano. */ manual?: boolean; onOpen?(): void; onShutdown?(): void };
+export type AppOptions = { masterKey?: Buffer; loginArgs?: string[]; retryMs?: number; /** Las pruebas llevan el ciclo a mano. */ manual?: boolean; labCandles?: number; onOpen?(): void; onShutdown?(): void };
 
 export async function createApp(config: Config, options: AppOptions = {}) {
   const db = openDb(config.dataDir);
@@ -103,7 +104,8 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   const ai = createAi(db, secrets, bus);
   const backup = createBackup(config.dataDir, db);
   const agents = createAgents({ db, bus, ai, hub, scanner, news, strategies, risk, account, notices, engine: () => engine, robot: () => robot, performance: (env) => performance(db, engine, env) });
-  const robot = createRobot({ db, bus, notices, hub, risk, account, strategies, engine: () => engine, maxInstruments: () => db.settings().scanMax, veto: agents.veto, vetoOn: () => db.settings().aiVeto && ai.summary().ready > 0 });
+  const robot = createRobot({ db, bus, notices, hub, risk, account, strategies, engine: () => engine, maxInstruments: () => db.settings().scanMax, labOn: () => lab.on(), veto: agents.veto, vetoOn: () => db.settings().aiVeto && ai.summary().ready > 0 });
+  const lab = createLab({ db, bus, hub, ai, account, strategies, notices, broker: brokers.demo, robot: () => robot, candles: options.labCandles });
   const engine = createEngine({ db, bus, notices, hub, risk, news, account, brokers, mode: robot.mode });
   if (robot.wasEmergency()) engine.setEmergency(true); // sobrevive a un reinicio hasta que la persona rearme
 
@@ -151,6 +153,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
         void hub.refresh();
         scanner.tick();
         agents.tick();
+        lab.tick();
       }
       if (beats % 20 === 0) {
         news.tick();
@@ -227,6 +230,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
       version: VERSION, env, realArmed: account.armed(), realBlockers: account.blockers(), robot: robot.state(env), brokers: { demo: brokers.demo.status(), real: brokers.real.status() }, verified: account.verified(), settings: db.settings(),
       risk: risk.config(env), usage: risk.usage(env), ai: ai.summary(),
       data: { source: hub.source(), instruments: list.length, open: list.filter((i) => i.open).length, scanned: scanner.rows().filter((r) => r.at).length, lastScanAt: scanner.lastAt(), message: hub.message() },
+      lab: lab.summary(),
       counts: { ...engine.counts(env), unread: notices.unread() },
     };
   });
@@ -378,6 +382,21 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   });
   app.get("/api/rendimiento", async (req) => performance(db, engine, parse(z.object({ env: zEnv }), req.query).env));
 
+  // ---------- laboratorio ----------
+  app.get("/api/laboratorio", async () => lab.state());
+  app.post("/api/laboratorio/encender", async () => lab.start());
+  app.post("/api/laboratorio/apagar", async () => {
+    lab.stop();
+    return { ok: true };
+  });
+  app.post("/api/laboratorio/estudiar", async () => {
+    lab.studyNow();
+    return { ok: true };
+  });
+  app.put("/api/laboratorio", async (req) => {
+    lab.configure(parse(z.object({ aiPerDay: z.number().int().min(0).max(100) }), req.body).aiPerDay);
+    return lab.state();
+  });
   // ---------- estrategias y pruebas ----------
   app.get("/api/estrategias", async () => strategies.list());
   app.post("/api/estrategias", async (req) => strategies.add(parse(zStrategy, req.body)));
@@ -408,10 +427,12 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     }
   }
   const nameOf = (id: string) => hub.find(id)?.symbol ?? String(db.get("SELECT symbol FROM instruments WHERE id=?", id)?.symbol ?? id);
+  /** Una opción solo se compra en las horas en que el bróker la vende. */
+  const hoursOf = (b: BacktestInput, mode: string) => (b.model === "opcion" ? openHours(hub.find(b.instrumentId)?.modes.find((m) => m.kind === mode)?.schedule ?? []) : undefined);
   app.post("/api/pruebas", async (req): Promise<BacktestResult> => {
     const b = parse(zBacktest, req.body);
     return heavy(b, async (c, s) => {
-      const r = await backtest(c, s, b);
+      const r = await backtest(c, s, { ...b, open: hoursOf(b, s.mode) });
       const data: Omit<BacktestResult, "id"> = { createdAt: now(), strategyId: s.id, strategyName: s.name, strategyVersion: s.version, symbol: nameOf(b.instrumentId), timeframe: s.timeframe, input: b, from: c[0].t, to: c.at(-1)!.t, candles: c.length, ...r };
       const row = db.get("INSERT INTO backtests(strategy_id,strategy_version,instrument_id,tf,data,created_at) VALUES(?,?,?,?,?,?) RETURNING id", s.id, s.version, b.instrumentId, s.timeframe, JSON.stringify(data), data.createdAt)!;
       return { ...data, id: Number(row.id) };
@@ -430,7 +451,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   });
   app.post("/api/pruebas/optimizar", async (req) => {
     const b = parse(zBacktest, req.body);
-    return heavy(b, (c, s) => optimize(c, s, b));
+    return heavy(b, (c, s) => optimize(c, s, { ...b, open: hoursOf(b, s.mode) }));
   });
 
   // ---------- IA ----------
@@ -511,12 +532,12 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   }
 
   return {
-    app, db, bus, brokers, hub, scanner, engine, robot, risk, account, strategies, ai, agents, news, notices, backup, key, controlToken, run,
+    app, db, bus, brokers, hub, scanner, engine, robot, lab, risk, account, strategies, ai, agents, news, notices, backup, key, controlToken, run,
     async close() {
       closed = true;
       clearInterval(timer);
       hub.close();
-      await Promise.all([robot.idle(), scanner.idle(), news.idle(), agents.close(), engine.idle()]);
+      await Promise.all([robot.idle(), scanner.idle(), news.idle(), agents.close(), lab.close(), engine.idle()]);
       await Promise.all([brokers.demo.close(), brokers.real.close(), publicFeed.close()]);
       for (const r of live) r.raw.end();
       await app.close();

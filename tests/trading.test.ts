@@ -55,6 +55,7 @@ test("digital: lee el pago, confirma y cierra por el portafolio", async (t) => {
   w.fake.finish(Number(r.body.brokerId), false);
   await until(async () => (await w.get(r.body.id)).status === "cerrada", "cierre");
   assert.equal((await w.get(r.body.id)).pnl, -1);
+  await limits(w, "demo", { cooldownMin: 5 });
   assert.deepEqual(failed((await w.order({ instrumentId: "iq:76" })).body), ["Pausa tras pérdida"], "tras perder hay pausa y el monto no crece");
 });
 
@@ -245,6 +246,33 @@ test("cada límite de riesgo bloquea por su cuenta", async (t) => {
   assert.deepEqual(rules({ events: [{ title: "Empleo", currency: "USD", at: new Date().toISOString(), impact: "alto", forecast: "", previous: "" }] }), ["Noticias de alto impacto"]);
 });
 
+test("el saldo se lee al abrir y al cerrar, y una lectura perdida no corta la conexión", async (t) => {
+  const w = await world(t);
+  const balance = () => w.brad.brokers.demo.status().balance;
+  const first = w.brad.brokers.demo.status().balanceAt!;
+  const o = await w.order();
+  await until(() => balance() === 9_999, "saldo tras abrir", 1_500);
+  w.fake.finish(Number(o.body.brokerId), true);
+  await until(() => balance() === 10_000.85, "saldo tras cerrar", 1_500);
+  assert.ok(w.brad.brokers.demo.status().balanceAt! > first);
+  assert.equal((await w.call("GET", "/api/estado")).body.brokers.demo.balance, 10_000.85);
+  assert.equal(w.brad.brokers.demo.status().reconnects, 0);
+});
+
+test("una operación automática exige la duración probada y no repite divisa", async (t) => {
+  const w = await world(t);
+  const x = await w.brad.engine.context("demo", "iq:1", "turbo", 60, true);
+  const [s] = w.brad.strategies.list();
+  const c = { env: "demo" as const, instrumentId: "iq:1", symbol: "EURUSD", mode: "turbo" as const, direction: "alza" as const, amount: 1, strategyId: s.id, strategyVersion: 1, auto: true };
+  const rules = (y: object, z: object = {}) => failed({ risk: w.brad.risk.evaluate({ ...c, ...z }, { ...x, ...y }).checks });
+  assert.deepEqual(rules({}), []);
+  assert.deepEqual(rules({ onTime: false }), ["Duración exacta"]);
+  assert.deepEqual(rules({ onTime: false }, { strategyId: null, auto: false }), [], "a mano decide la persona");
+  assert.equal((await w.order({ instrumentId: "iq:76" })).body.status, "abierta"); // GBPUSD-OTC
+  assert.deepEqual(rules({}), ["Sin apuestas repetidas"], "comparte el dólar");
+  assert.deepEqual(rules({}, { symbol: "EURJPY" }), []);
+});
+
 /** Robot con una ruptura en la última vela cerrada, tres segundos después del cierre. */
 async function robot(t: TestContext, mode: AutonomyMode, before?: (w: World) => Promise<unknown>) {
   const fake = await startFake();
@@ -324,4 +352,23 @@ test("en REAL opera la versión autorizada aunque la estrategia cambie", async (
   assert.deepEqual([active.version, active.params.rapida], [1, 9]);
   assert.equal((await w.call("PUT", "/api/estrategias/" + s.id, { ...data, holdCandles: 7 })).status, 400, "35 min no existe en digital");
   assert.equal((await w.call("DELETE", "/api/estrategias/" + s.id)).status, 409, "activa: no se elimina");
+});
+
+test("un resultado imposible no se anota: la operación sigue abierta hasta leer el bueno", async (t) => {
+  const w = await world(t);
+  const o = await w.order();
+  const i = w.fake.state.open.findIndex((x) => x.id === Number(o.body.brokerId));
+  w.fake.state.open[i].amount = 500; // el cierre llegará con otro monto
+  w.fake.finish(Number(o.body.brokerId), false);
+  await until(() => w.brad.db.get("SELECT 1 FROM audit WHERE action LIKE 'Descartó un resultado imposible%'"), "aviso");
+  assert.deepEqual([w.brad.engine.get(o.body.id).status, w.brad.engine.get(o.body.id).pnl], ["abierta", null]);
+});
+
+test("los resultados de miles de operaciones no frenan el servidor", async (t) => {
+  const w = await world(t);
+  w.brad.db.run("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000) INSERT INTO orders(key,env,origin,status,instrument_id,symbol,mode,direction,amount,currency,payout,duration,reason,risk,result,pnl,created_at,opened_at,closed_at) SELECT 'm'||i,'demo','robot','cerrada','iq:1','EURUSD','turbo','alza',1,'USD',0.85,300,'','[]',iif(i%2,'ganada','perdida'),iif(i%2,0.85,-1),strftime('%Y-%m-%dT%H:%M:%fZ',1780000000+i*600,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%fZ',1780000000+i*600,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%fZ',1780000300+i*600,'unixepoch') FROM n");
+  const start = Date.now();
+  const r = await w.call("GET", "/api/rendimiento?env=demo");
+  assert.equal(r.body.metrics.trades, 3000);
+  assert.ok(Date.now() - start < 1_500, "tardó " + (Date.now() - start) + " ms");
 });

@@ -49,8 +49,15 @@ const SESSIONS: Def[] = [
   { id: "nyse", name: "Bolsa de Nueva York", zone: "America/New_York", from: "09:30", to: "16:00", holidays: nyseHolidays },
 ];
 
+/** Crear un formateador cuesta casi un milisegundo y se usa por cada operación: uno por zona. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clockOf(zone: string): Intl.DateTimeFormat {
+  let f = clocks.get(zone);
+  if (!f) clocks.set(zone, (f = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })));
+  return f;
+}
 export function localParts(at: number, zone: string) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(clockOf(zone).formatToParts(at).map((x) => [x.type, x.value]));
   return { day: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute, seconds: Number(p.second) };
 }
 /** Momento UTC de una hora local. Dos pasadas bastan para los cambios de horario. */
@@ -64,12 +71,21 @@ export function zoned(day: string, time: string, zone: string): number {
   return at;
 }
 
+const free = new Map<string, string[]>();
+/** Fin de semana o festivo en esa ciudad. */
+function off(s: Def, day: string): boolean {
+  if (weekday(day) === 0 || weekday(day) === 6) return true;
+  if (!s.holidays) return false;
+  const key = s.id + day.slice(0, 4);
+  let list = free.get(key);
+  if (!list) free.set(key, (list = s.holidays(Number(day.slice(0, 4)))));
+  return list.includes(day);
+}
 export function sessions(at = Date.now()): SessionInfo[] {
   return SESSIONS.map((s) => {
     const today = localParts(at, s.zone).day;
-    const off = (d: string) => weekday(d) === 0 || weekday(d) === 6 || Boolean(s.holidays?.(Number(d.slice(0, 4))).includes(d));
     let day = today;
-    for (let i = 0; i < 12 && (off(day) || zoned(day, s.to, s.zone) <= at); i++) day = plus(day, 1);
+    for (let i = 0; i < 12 && (off(s, day) || zoned(day, s.to, s.zone) <= at); i++) day = plus(day, 1);
     const opens = zoned(day, s.from, s.zone);
     const closes = zoned(day, s.to, s.zone);
     const holiday = s.holidays?.(Number(today.slice(0, 4))).includes(today);
@@ -78,7 +94,10 @@ export function sessions(at = Date.now()): SessionInfo[] {
 }
 /** Sesión principal de una hora, para agrupar resultados. */
 export function sessionAt(at: number): string {
-  const open = sessions(at).filter((s) => s.open && s.id !== "nyse").map((s) => s.id);
+  const open = SESSIONS.filter((s) => {
+    const p = localParts(at, s.zone);
+    return s.id !== "nyse" && p.time >= s.from && p.time < s.to && !off(s, p.day);
+  }).map((s) => s.id);
   if (open.includes("londres") && open.includes("nueva-york")) return "Londres y Nueva York";
   if (open.includes("nueva-york")) return "Nueva York";
   if (open.includes("londres")) return "Londres";

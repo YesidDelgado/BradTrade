@@ -89,7 +89,7 @@ export type ScanRow = {
   error: string | null;
 };
 
-export type StrategyKind = "medias" | "rsi" | "macd" | "bollinger" | "accion_precio" | "rupturas" | "tendencia" | "multitemporal";
+export type StrategyKind = "medias" | "rsi" | "macd" | "bollinger" | "accion_precio" | "rupturas" | "tendencia" | "multitemporal" | "reversion";
 export type ParamDef = { key: string; label: string; min: number; max: number; step: number; def: number; grid: number[] };
 export type StrategyInput = {
   name: string;
@@ -107,6 +107,8 @@ export type StrategyInput = {
 };
 export type Strategy = StrategyInput & {
   id: number;
+  /** Quién la creó. Las del laboratorio las activa y retira el propio laboratorio, solo en DEMO. */
+  origin: "persona" | "laboratorio";
   version: number;
   activeDemo: boolean;
   activeReal: boolean;
@@ -224,6 +226,8 @@ export type BrokerStatus = {
   user: { name: string; idMask: string } | null;
   balance: number | null;
   currency: string | null;
+  /** Cuándo se leyó el saldo por última vez. */
+  balanceAt: string | null;
   /** Confirmado con el tipo de saldo que informa el bróker, no con el nombre. */
   accountVerified: boolean;
   latencyMs: number | null;
@@ -397,6 +401,40 @@ export type Performance = {
   conditions: { label: string; withWin: number; withLoss: number }[];
 };
 
+/** Un tramo del historial, con todos los instrumentos juntos. Las cifras son por 1 unidad arriesgada en cada operación. */
+export type LabSegment = { trades: number; wins: number; winRate: number | null; breakeven: number | null; net: number; /** Resultado medio por día frente a su variación: bajo 2 es difícil distinguirlo del azar. */ t: number };
+export type LabRule = Pick<StrategyInput, "kind" | "params" | "timeframe" | "holdCandles" | "mode" | "minConfirm">;
+export type LabCandidate = { rule: LabRule; origin: "catalogo" | "ia"; fit: LabSegment; check: LabSegment; final: LabSegment; passed: boolean; verdict: string };
+export type LabStudy = {
+  id: number;
+  at: string;
+  ms: number;
+  instruments: string[];
+  from: number;
+  to: number;
+  tested: number;
+  passed: number;
+  /** Las mejores en el tramo de ajuste y qué hicieron después. */
+  best: LabCandidate[];
+  families: { label: string; trades: number; perTrade: number }[];
+};
+export type LabTrialStatus = "en-prueba" | "con-evidencia" | "retirada";
+export type LabTrial = { id: number; strategyId: number; name: string; rule: LabRule; origin: "catalogo" | "ia"; status: LabTrialStatus; reason: string; startedAt: string; endedAt: string | null; study: LabCandidate; live: Metrics };
+export type LabNote = { id: number; at: string; kind: "estudio" | "prueba" | "retiro" | "evidencia" | "ia" | "sistema"; title: string; body: string };
+export type LabState = {
+  on: boolean;
+  working: { text: string; done: number; total: number } | null;
+  nextStudyAt: string | null;
+  message: string | null;
+  study: LabStudy | null;
+  totals: { studies: number; tested: number; trials: number; retired: number };
+  trials: LabTrial[];
+  notes: LabNote[];
+  ai: { perDay: number; today: number; ready: boolean };
+  /** Operaciones en DEMO que hacen falta para sacar una conclusión. */
+  needed: number;
+};
+
 export type AppState = {
   version: string;
   env: Env;
@@ -410,6 +448,7 @@ export type AppState = {
   usage: RiskUsage;
   ai: { ready: number; active: string | null };
   data: { source: Source | null; instruments: number; open: number; scanned: number; lastScanAt: string | null; message: string | null };
+  lab: { on: boolean; working: string | null; trials: number };
   counts: { proposals: number; unread: number; openOrders: number; uncertain: number };
 };
 export type LiveQuote = { id: string; timeframe: number; candle: Candle; at: number };

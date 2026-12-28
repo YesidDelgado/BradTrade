@@ -177,7 +177,7 @@ export function createAgents(deps: { db: Db; bus: Bus; ai: Ai; hub: Hub; scanner
       if (!c.enabled) return null;
       try {
         const r = await ai.ask({
-          agent: "riesgo", task: "Revisar señal de " + v.instrument.symbol, complexity: 1, maxSteps: 1, timeoutMs: 8_000, provider: c.provider, model: c.model, effort: c.effort === "auto" ? "none" : c.effort, signal: stop.signal,
+          agent: "riesgo", task: "Revisar señal de " + v.instrument.symbol, complexity: 1, maxSteps: 1, timeoutMs: 5_000, provider: c.provider, model: c.model, effort: c.effort === "auto" ? "none" : c.effort, signal: stop.signal,
           instructions: RULES + "\n\nRevisa una señal del motor cuantitativo y llama la herramienta decidir. Veta solo si los datos muestran un motivo concreto en contra: un evento cercano, una tendencia fuerte opuesta o una condición clave incumplida.",
           prompt: JSON.stringify({ direccion: v.direction, estrategia: v.strategy.name, duracionSegundos: v.strategy.timeframe * v.strategy.holdCandles, condiciones: v.checks, lectura: row(v.instrument.id), eventosCercanos: news.events().filter((e) => Math.abs(Date.parse(e.at) - Date.now()) < 3_600_000 && e.impact === "alto") }),
           tools: { decidir: tool({ description: "Registra la decisión.", inputSchema: z.object({ vetar: z.boolean(), motivo: z.string().max(300) }) }) },

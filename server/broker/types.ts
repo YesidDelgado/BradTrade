@@ -24,6 +24,8 @@ export type OrderRequest = {
   direction: Direction;
   amount: number;
   durationSec: number;
+  /** No enviar si el vencimiento real se aparta de la duración pedida. */
+  exact?: boolean;
   /** Última comprobación, justo antes de escribir en la conexión. Lanza un error para no enviar. */
   guard(): void;
 };

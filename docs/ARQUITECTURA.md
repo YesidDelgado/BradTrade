@@ -8,6 +8,9 @@ flowchart LR
   H --> E[Escáner]
   H --> Q[Motor cuantitativo]
   Q --> R[Robot]
+  Q --> L[Laboratorio]
+  IA -. ideas .-> L
+  L -->|reglas a prueba, solo DEMO| R
   IA[Agentes de IA] -. veto .-> R
   IA -. propuesta .-> X
   R --> X[Motor de ejecución]
@@ -21,6 +24,16 @@ flowchart LR
 - **Cuantitativo** (`shared/`, `server/quant/`): indicadores, estrategias y pruebas. Determinista y sin IA.
 - **IA** (`server/ai/`): explica, propone y puede vetar. Si no está, el resto sigue igual.
 - **Ejecución** (`server/exec/`): registra, revisa, envía una vez y verifica.
+
+## Laboratorio
+
+`server/lab/` busca reglas y las prueba. No envía órdenes: activa estrategias en DEMO y el robot las opera con las mismas reglas de riesgo.
+
+- `study.ts`: cálculo puro. Genera las reglas con una semilla y las mide en tres tramos: 50 % para elegir, 25 % para comprobar y 25 % final. Una operación que cruza de un tramo a otro no cuenta.
+- `worker.ts`: hace el estudio en otro hilo, para que el robot y la interfaz no esperen.
+- `lab.ts`: el ciclo, las pruebas en DEMO, el retiro y el diario.
+
+La suerte se mide por día y no por operación, porque las señales del mismo día en varios pares se parecen.
 
 ## Vida de una orden
 
@@ -44,4 +57,4 @@ Las órdenes se procesan de una en una, así cada revisión de riesgo ya cuenta 
 
 ## Prueba histórica
 
-La señal sale al cierre de una vela y la entrada es la apertura siguiente, con deslizamiento en contra. Si una vela toca stop y objetivo, cuenta el stop. El 70 % inicial ajusta y el 30 % final solo mide. No modela el margen de compra y venta variable ni los cambios de pago del bróker.
+La señal sale al cierre de una vela y la entrada es la apertura siguiente, con deslizamiento en contra. En opciones solo cuentan las horas en que el bróker las vende y las velas desde las que se puede abrir con la duración exacta. Si una vela toca stop y objetivo, cuenta el stop. El 70 % inicial ajusta y el 30 % final solo mide. No modela el margen de compra y venta variable ni los cambios de pago del bróker.

@@ -7,7 +7,9 @@ import { AppError, errorText } from "../errors.ts";
 
 const LIST_MS = 60_000;
 const CACHE = 1000;
-const KEEP = 6000;
+const KEEP = 20_000;
+/** Más que un fin de semana sin velas guardadas: falta historial en medio. */
+const GAP_SEC = 2.2 * 86_400;
 const WATCH_MS = 90_000;
 /** Lo público no trae aviso de cierre: sin velas nuevas en este tiempo, el precio se da por viejo. */
 export type Live = { price: number; at: number };
@@ -22,6 +24,7 @@ export function createHub(deps: { db: Db; bus: Bus; env(): Env; brokers: Record<
   let list: FeedInstrument[] = [];
   let listAt = 0;
   let loading: Promise<void> | null = null;
+  let next: Promise<void> | null = null;
   let message: string | null = null;
   const favorites = new Set(db.all("SELECT instrument_id FROM favorites").map((r) => String(r.instrument_id)));
 
@@ -107,6 +110,8 @@ export function createHub(deps: { db: Db; bus: Bus; env(): Env; brokers: Record<
   const self = {
     refresh: (force = false): Promise<void> => {
       if (!force && Date.now() - listAt < LIST_MS) return loading ?? Promise.resolve();
+      // La lectura en curso pudo empezar antes de conectar: lo que se pide a propósito necesita una nueva.
+      if (force && loading) return (next ??= loading.then(() => ((next = null), self.refresh(true))));
       return (loading ??= load()
         .catch((e: unknown) => void (message = errorText(e)))
         .finally(() => (loading = null)));
@@ -163,8 +168,17 @@ export function createHub(deps: { db: Db; bus: Bus; env(): Env; brokers: Record<
       const recent = await self.candles(id, tf, 1000, 60_000);
       const read = () => db.all("SELECT t,o,h,l,c,v FROM candles WHERE instrument_id=? AND tf=? ORDER BY t DESC LIMIT ?", id, tf, count).reverse() as unknown as Candle[];
       store(id, tf, recent.closed, true);
+      // Días con BradTrade cerrado dejan un hueco entre lo guardado y lo recién leído.
+      for (let edge = recent.closed[0]?.t, i = 0; edge && i < 12; i++) {
+        const before = db.get("SELECT max(t) m FROM candles WHERE instrument_id=? AND tf=? AND t<?", id, tf, edge)?.m;
+        if (!before || edge - Number(before) <= GAP_SEC) break;
+        const page = (await feedOf(id).candles(id, tf, 1000, edge)).candles.filter((x) => x.t < edge!);
+        if (!page.length) break;
+        store(id, tf, page, true);
+        edge = page[0].t;
+      }
       let have = read();
-      for (let i = 0; i < 12 && have.length < count; i++) {
+      for (let i = 0; i < Math.ceil(count / 1000) + 2 && have.length < count; i++) {
         const oldest = have[0]?.t;
         if (!oldest) break;
         const r = await feedOf(id).candles(id, tf, 1000, oldest);

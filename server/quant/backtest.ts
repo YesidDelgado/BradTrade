@@ -1,22 +1,27 @@
 /**
  * Pruebas históricas. La señal nace al cierre de la vela i y la entrada es la apertura de i+1, con deslizamiento en contra.
+ * Solo cuentan las velas desde las que existe una opción con la duración exacta y en las horas en que el bróker la vende.
  * Muestra: 70 % para ajustar y 30 % final que no se usa para decidir nada. Walk-forward: optimiza en un tramo y mide en el siguiente.
  */
+import { aligned } from "../../shared/options.ts";
 import { atr } from "../../shared/indicators.ts";
 import { breakevenFor, metrics } from "../../shared/stats.ts";
 import { checkParams, prepare, STRATEGIES, type Rules } from "../../shared/strategies.ts";
 import type { BacktestInput, BacktestTrade, Candle, Metrics, OptimizeRow, StrategyInput, WalkWindow } from "../../shared/types.ts";
 
-type Costs = Pick<BacktestInput, "model" | "payout" | "amount" | "capital" | "slippageBps" | "commissionBps" | "stopAtr" | "takeAtr">;
+type Costs = Pick<BacktestInput, "model" | "payout" | "amount" | "capital" | "slippageBps" | "commissionBps" | "stopAtr" | "takeAtr"> & { /** Horas en que se puede operar, en segundos UTC. */ open?(sec: number): boolean };
 export const IN_SAMPLE = 0.7;
 
 /** Simula entre las velas [from, to). Una operación a la vez, como limita el gestor de riesgo por instrumento. */
-export function simulate(c: Candle[], s: Rules & Pick<StrategyInput, "holdCandles">, k: Costs, from = 0, to = c.length): BacktestTrade[] {
+export function simulate(c: Candle[], s: Rules & Pick<StrategyInput, "holdCandles" | "mode" | "timeframe">, k: Costs, from = 0, to = c.length): BacktestTrade[] {
   const at = prepare(s, c);
   const range = k.model === "direccional" ? atr(c) : [];
   const out: BacktestTrade[] = [];
   let capital = k.capital;
   for (let i = Math.max(from, 1); i + 1 < to; i++) {
+    const close = c[i].t + s.timeframe;
+    if (k.model === "opcion" && !aligned(s.mode, close, s.timeframe * s.holdCandles)) continue;
+    if (k.open && !k.open(close)) continue;
     const h = at(i);
     if (!h) continue;
     if (capital < k.amount) break; // sin saldo no hay más operaciones
@@ -24,6 +29,7 @@ export function simulate(c: Candle[], s: Rules & Pick<StrategyInput, "holdCandle
     const entry = c[i + 1].o * (1 + (sign * k.slippageBps) / 10_000);
     const last = i + s.holdCandles; // última vela que dura la operación
     if (last >= to) break;
+    if (k.model === "opcion" && c[last].t !== c[i].t + s.timeframe * s.holdCandles) continue; // hay un hueco: esa operación no existió
     let exit = c[last].c;
     let end = last;
     let pnl: number;

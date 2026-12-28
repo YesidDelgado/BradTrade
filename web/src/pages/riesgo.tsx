@@ -15,7 +15,7 @@ export function Riesgo() {
   const [env, setEnv] = useState<Env>(query.get("cuenta") === "real" ? "real" : query.get("cuenta") === "demo" ? "demo" : s.env);
   const r = useApi<Data>("/api/riesgo/" + env, "estado", "ordenes");
   return (
-    <Page title="Riesgo" note="Reglas fijas que se revisan antes de cada orden, tuya o del robot. Nada las salta: ni el modo autónomo ni la IA." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
+    <Page title="Límites de riesgo" note="Reglas fijas que se revisan antes de cada orden, tuya o del robot. Nada las salta: ni el modo autónomo ni la IA." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
       <Wait r={r} />
       {r.data && <Form key={env} env={env} d={r.data} reload={r.reload} />}
     </Page>

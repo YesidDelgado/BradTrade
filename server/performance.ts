@@ -16,7 +16,12 @@ export function performance(db: Db, engine: Engine, env: Env): Performance {
   const at = (o: Order) => Date.parse(o.openedAt ?? o.createdAt);
   const group = (key: (o: Order) => string, label = (k: string) => k): PerfGroup[] => {
     const map = new Map<string, number[]>();
-    for (const o of done) map.set(key(o), [...(map.get(key(o)) ?? []), o.pnl!]);
+    for (const o of done) {
+      const k = key(o);
+      const list = map.get(k);
+      if (list) list.push(o.pnl!);
+      else map.set(k, [o.pnl!]);
+    }
     return [...map].map(([k, v]) => ({ key: k, label: label(k), metrics: metrics(v, capital) })).sort((a, b) => b.metrics.net - a.metrics.net);
   };
   let v = 0;

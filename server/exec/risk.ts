@@ -11,7 +11,7 @@ import { blackout, localParts, zoned } from "../market/calendar.ts";
 export const ZONE = "America/Bogota";
 const DEFAULTS: Record<Env, RiskConfig> = {
   demo: {
-    confirmed: true, maxCapital: 1000, sizing: "fijo", amount: 1, percent: 1, maxDailyLoss: 20, dailyTarget: 0, maxTradesPerDay: 30, maxOpen: 3, maxExposure: 10, maxLossStreak: 5, cooldownMin: 5,
+    confirmed: true, maxCapital: 1000, sizing: "fijo", amount: 1, percent: 1, maxDailyLoss: 20, dailyTarget: 0, maxTradesPerDay: 100, maxOpen: 3, maxExposure: 10, maxLossStreak: 10, cooldownMin: 0,
     minPayout: 0.7, maxDataAgeSec: 15, maxLatencyMs: 2000, newsMin: 15, requireBacktest: false, instruments: [], strategies: [], days: [1, 2, 3, 4, 5, 6, 0], from: "00:00", to: "23:59",
   },
   real: {
@@ -33,9 +33,16 @@ export type Context = {
   payout: number | null;
   quoteAt: number | null;
   emergency: boolean;
+  /** El vencimiento más cercano dura lo que pide la orden. */
+  onTime: boolean;
   events: EconomicEvent[];
   eventsFresh: boolean;
   restricted: boolean;
+};
+/** Divisas de un par. En lo que no es un par, el propio símbolo. */
+const currencies = (symbol: string) => {
+  const s = symbol.replace(/-.*$/, "").replace("/", "");
+  return /^[A-Z]{6}$/.test(s) ? [s.slice(0, 3), s.slice(3)] : [s];
 };
 const m = (v: number) => (Math.round(v * 100) / 100).toLocaleString("es-CO", { maximumFractionDigits: 2 });
 
@@ -108,6 +115,13 @@ export function createRisk(db: Db) {
       rule("Pausa tras pérdida", since >= cfg.cooldownMin, since === Infinity ? "Sin pérdidas" : "Última hace " + Math.floor(since) + " min, pausa de " + cfg.cooldownMin);
       const twin = db.get("SELECT id FROM orders WHERE env=? AND instrument_id=? AND id<>? AND status IN " + OPEN, c.env, c.instrumentId, c.self ?? 0);
       rule("Sin duplicados", !twin, twin ? "Ya hay una operación en " + c.symbol : "Ninguna abierta en " + c.symbol);
+      if (c.strategyId !== null) rule("Duración exacta", x.onTime, x.onTime ? "El vencimiento coincide con la estrategia" : "El vencimiento más cercano dura otra cosa: no sería la operación que se probó");
+      if (c.auto) {
+        // EURUSD y EURGBP a la vez son casi la misma apuesta: una operación automática por divisa.
+        const mine = currencies(c.symbol);
+        const same = db.all("SELECT symbol FROM orders WHERE env=? AND id<>? AND status IN " + OPEN, c.env, c.self ?? 0).map((r) => String(r.symbol)).find((s) => s !== c.symbol && currencies(s).some((k) => mine.includes(k)));
+        rule("Sin apuestas repetidas", !same, same ? "Ya hay una abierta en " + same + ", que comparte divisa" : "Ninguna abierta comparte divisa");
+      }
       const unsure = db.get("SELECT id FROM orders WHERE env=? AND id<>? AND status='incierta'", c.env, c.self ?? 0);
       rule("Sin operaciones inciertas", !unsure, unsure ? "La operación " + unsure.id + " está sin confirmar" : "Todas confirmadas");
       rule("Horario", cfg.days.includes(dow) && p.time >= cfg.from && p.time <= cfg.to, "Son las " + p.time + " en Bogotá; permitido de " + cfg.from + " a " + cfg.to);

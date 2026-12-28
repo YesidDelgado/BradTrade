@@ -20,7 +20,7 @@
 | IQ Option | Tu sesión, lecturas y órdenes |
 | Binance (datos públicos) | Qué precios se consultan |
 | Fuentes de noticias y calendario | Una lectura cada 10 minutos |
-| Proveedor de IA que conectes | Tu pregunta y datos de mercado, estrategias, límites y operaciones. Nunca claves ni sesiones |
+| Proveedor de IA que conectes | Tu pregunta y datos de mercado, estrategias, límites y operaciones. El laboratorio le envía mediciones de reglas, hasta el tope diario que fijes. Nunca claves ni sesiones |
 | Canal de avisos que actives | El texto del aviso |
 
 ## Protección de las órdenes

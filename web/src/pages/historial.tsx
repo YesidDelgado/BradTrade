@@ -14,7 +14,7 @@ export function Historial() {
   const list = (r.data ?? []).filter((o) => (!status || o.status === status) && (o.symbol + " " + (o.strategyName ?? "")).toLowerCase().includes(q.toLowerCase()));
   const unsure = (r.data ?? []).filter((o) => o.status === "incierta").length;
   return (
-    <Page title="Historial" note="Todas las órdenes, también las que riesgo rechazó, con el motivo. Una operación figura abierta o cerrada solo si IQ Option lo confirmó." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
+    <Page title="Operaciones" note="Todas las órdenes, también las que riesgo rechazó, con el motivo. Una operación figura abierta o cerrada solo si IQ Option lo confirmó." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
       <Wait r={r} />
       {!!unsure && (
         <Banner tone="warn">

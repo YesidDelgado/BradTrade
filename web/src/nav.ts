@@ -1,16 +1,17 @@
-import { Activity, Bell, Bot, BrainCircuit, CalendarClock, CandlestickChart, FlaskConical, History, LayoutDashboard, Newspaper, PlugZap, Radar, ScrollText, Settings, ShieldCheck, TrendingUp, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Bell, Bot, BrainCircuit, CalendarClock, CandlestickChart, FlaskConical, FlaskRound, House, History, Newspaper, PlugZap, Radar, ScrollText, Settings, ShieldCheck, TrendingUp, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-export type PageId = "panel" | "terminal" | "escaner" | "motor" | "estrategias" | "pruebas" | "rendimiento" | "cuentas" | "conector" | "riesgo" | "calendario" | "noticias" | "ia" | "agentes" | "avisos" | "historial" | "auditoria" | "configuracion";
-export const NAV: [string, [PageId, string, LucideIcon][]][] = [
-  ["Operar", [["panel", "Panel", LayoutDashboard], ["terminal", "Terminal", CandlestickChart], ["escaner", "Escáner", Radar], ["motor", "Robot", Activity]]],
-  ["Estrategia", [["estrategias", "Estrategias", TrendingUp], ["pruebas", "Pruebas históricas", FlaskConical], ["rendimiento", "Rendimiento", ScrollText]]],
-  ["Cuenta", [["cuentas", "Cuentas", Wallet], ["conector", "Conector IQ Option", PlugZap], ["riesgo", "Riesgo", ShieldCheck]]],
-  ["Información", [["calendario", "Calendario", CalendarClock], ["noticias", "Noticias", Newspaper]]],
-  ["Inteligencia", [["ia", "Proveedores de IA", BrainCircuit], ["agentes", "Agentes", Bot]]],
-  ["Registro", [["avisos", "Avisos", Bell], ["historial", "Historial", History], ["auditoria", "Auditoría", Users], ["configuracion", "Configuración", Settings]]],
+export type PageId = "panel" | "laboratorio" | "terminal" | "escaner" | "motor" | "estrategias" | "pruebas" | "rendimiento" | "cuentas" | "conector" | "riesgo" | "calendario" | "noticias" | "ia" | "agentes" | "avisos" | "historial" | "auditoria" | "configuracion";
+type Group = [string, [PageId, string, LucideIcon][]];
+/** Lo de todos los días. */
+export const MAIN: Group = ["", [["panel", "Inicio", House], ["laboratorio", "Laboratorio", FlaskRound], ["historial", "Operaciones", History], ["rendimiento", "Resultados", ScrollText], ["riesgo", "Límites de riesgo", ShieldCheck], ["avisos", "Avisos", Bell]]];
+/** Lo que se usa de vez en cuando o a mano: plegado hasta que se pida. */
+export const MORE: Group[] = [
+  ["A mano", [["terminal", "Terminal", CandlestickChart], ["escaner", "Escáner", Radar], ["motor", "Robot", Activity], ["estrategias", "Estrategias", TrendingUp], ["pruebas", "Pruebas históricas", FlaskConical]]],
+  ["Información", [["calendario", "Calendario", CalendarClock], ["noticias", "Noticias", Newspaper], ["agentes", "Agentes de IA", Bot]]],
+  ["Ajustes", [["cuentas", "Cuentas", Wallet], ["conector", "Conector IQ Option", PlugZap], ["ia", "Proveedores de IA", BrainCircuit], ["auditoria", "Auditoría", Users], ["configuracion", "Configuración", Settings]]],
 ];
-export const TITLES = Object.fromEntries(NAV.flatMap(([, l]) => l.map(([id, t]) => [id, t]))) as Record<PageId, string>;
+export const TITLES = Object.fromEntries([MAIN, ...MORE].flatMap(([, l]) => l.map(([id, t]) => [id, t]))) as Record<PageId, string>;
 const subs = new Set<() => void>();
 window.addEventListener("popstate", () => subs.forEach((f) => f()));
 const read = () => location.pathname + location.search;

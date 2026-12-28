@@ -2,11 +2,34 @@
 
 ## Primeros pasos en DEMO
 
-1. **Conector IQ Option → Iniciar sesión.** Se abre una ventana aparte de Chrome o Edge. Entra con tu cuenta; la ventana se cierra sola. BradTrade no ve tu contraseña.
-2. **Comprobar.** Prueba en vivo cada lectura que usa BradTrade. No envía órdenes. Si algo sale en rojo, no operes todavía.
-3. **Riesgo.** Revisa los límites de DEMO y guárdalos.
-4. **Terminal.** Elige un instrumento, un monto pequeño y pulsa **Compra** o **Venta**. Verás la revisión de riesgo antes de enviar.
-5. Espera el resultado y compáralo con tu historial en IQ Option. Con una operación cerrada, esa modalidad queda comprobada.
+**Inicio** te dice siempre qué sigue. En orden:
+
+1. **Conectar.** Se abre una ventana aparte de Chrome o Edge. Entra con tu cuenta; la ventana se cierra sola. BradTrade no ve tu contraseña.
+2. **Encender laboratorio.** Desde ahí trabaja solo. Si tenías estrategias activas en DEMO, las apaga y te avisa.
+3. **Mirar.** En **Laboratorio** ves qué midió, qué está probando y por qué retiró algo.
+
+![Inicio](assets/inicio.png)
+
+Si pulsaste **Parar todo**, Inicio te muestra **Rearmar**. Nada opera hasta entonces.
+
+## Laboratorio
+
+Repite este ciclo mientras BradTrade esté abierto:
+
+1. **Estudia.** Mide unas 200 reglas con meses de precios de 12 pares, solo en las horas en que IQ Option vende esas opciones.
+2. **Filtra.** Elige con la primera mitad del historial y exige ganar también en los dos cuartos siguientes, que no se usaron para elegir.
+3. **Prueba en DEMO.** Hasta 3 reglas a la vez, con el monto y los límites de riesgo de DEMO.
+4. **Decide.** Retira una regla si pierde con claridad tras 20 operaciones, si acumula una pérdida de 12 montos o si no gana al llegar a 100. Solo la marca **Con evidencia** si el acierto supera el equilibrio con margen.
+
+Estudia cada 6 horas si hay reglas a prueba y cada hora si no hay ninguna. **Pueden pasar horas sin operar.** Es lo correcto: operar sin una regla que lo justifique solo gasta saldo.
+
+Pasar el estudio no significa que la regla gane: al medir cientos, alguna pasa por suerte. Por eso existe la prueba en DEMO.
+
+La IA puede sugerir reglas, con un tope de consultas al día. Con 0 no la usa. En REAL el laboratorio no hace nada.
+
+## Operar a mano
+
+En **Más herramientas → Terminal**, elige un instrumento, un monto pequeño y pulsa **Compra** o **Venta**. Verás la revisión de riesgo antes de enviar. Con una operación cerrada, esa modalidad queda comprobada.
 
 ![Terminal](assets/terminal.png)
 
@@ -20,18 +43,18 @@ En **Pruebas históricas**, elige estrategia e instrumento y pulsa **Probar**. M
 
 **Comparar parámetros** ordena por el tramo de ajuste. Si una combinación gana ahí y pierde fuera, está sobreajustada. **Usar estos** guarda una versión nueva; REAL no cambia.
 
-## Robot
+## Robot con tus estrategias
 
-Activa una estrategia en DEMO, elige el modo e inicia el robot.
+El laboratorio ya maneja el robot en DEMO. Para usar tus propias reglas, apágalo; luego activa una estrategia en DEMO, elige el modo e inicia el robot.
 
 | Modo | Qué hace |
 | --- | --- |
 | Manual | Muestra señales, no opera |
 | Asistido | Propone; tú apruebas cada operación antes de que venza |
-| Semiautónomo | Opera solo con los instrumentos y estrategias que elegiste en Riesgo |
+| Semiautónomo | Opera solo con los instrumentos y estrategias que elegiste en Límites de riesgo |
 | Autónomo | Opera con toda estrategia activa, dentro de los límites |
 
-Evalúa cada estrategia una vez por vela cerrada. **Parar todo** corta las órdenes nuevas en DEMO y REAL y sigue activo aunque reinicies, hasta que pulses **Rearmar**. Las opciones ya abiertas no se pueden cancelar: se vigilan hasta su cierre.
+Evalúa cada estrategia una vez por vela cerrada, y solo si la opción puede durar lo mismo que en la prueba histórica. No abre dos operaciones a la vez con la misma divisa. **Parar todo** corta las órdenes nuevas en DEMO y REAL y sigue activo aunque reinicies, hasta que pulses **Rearmar**. Las opciones ya abiertas no se pueden cancelar: se vigilan hasta su cierre.
 
 ## Pasar a REAL
 
@@ -48,7 +71,7 @@ Se vuelve a bloquear al cerrar BradTrade, al cambiar de cuenta y con la parada d
 
 ## Operación sin confirmar
 
-Si IQ Option no responde, la operación queda **sin confirmar**: no se repite y se bloquean las nuevas. BradTrade la busca. En las digitales no puede reconocerla con certeza: revisa IQ Option y escribe el resultado desde el detalle en **Historial**.
+Si IQ Option no responde, la operación queda **sin confirmar**: no se repite y se bloquean las nuevas. BradTrade la busca. En las digitales no puede reconocerla con certeza: revisa IQ Option y escribe el resultado desde el detalle en **Operaciones**.
 
 ## IA y agentes
 

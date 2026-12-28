@@ -68,7 +68,7 @@ export function Motor() {
             Este modo no opera hasta que elijas estrategias e instrumentos autorizados.
           </Banner>
         )}
-        <Switch checked={s.settings.aiVeto} onChange={(aiVeto) => void put("/api/ajustes", { ...s.settings, aiVeto }).catch(fail)} label="Consultar a la IA antes de cada orden automática" hint={s.ai.ready ? "Solo puede vetar. Si no responde en 8 s, deciden las reglas." : "Necesita un proveedor de IA conectado. Sin él, no cambia nada."} />
+        <Switch checked={s.settings.aiVeto} onChange={(aiVeto) => void put("/api/ajustes", { ...s.settings, aiVeto }).catch(fail)} label="Consultar a la IA antes de cada orden automática" hint={s.ai.ready ? "Solo puede vetar. Si no responde en 5 s, deciden las reglas." : "Necesita un proveedor de IA conectado. Sin él, no cambia nada."} />
       </Card>
       <Card title="Por aprobar" className={s.counts.proposals ? "hot" : ""}>
         <Proposals orders={orders} />

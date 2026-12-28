@@ -4,12 +4,13 @@ import type { Env, Strategy, StrategyInput, StrategyKind, StrategyVersion } from
 import type { Bus } from "./bus.ts";
 import { now, type Db, type Row } from "./db.ts";
 import { AppError } from "./errors.ts";
-import { DURATIONS } from "./broker/iqoption/parse.ts";
+import { DURATIONS } from "../shared/options.ts";
 
 const toStrategy = (r: Row): Strategy => ({
   ...(JSON.parse(String(r.data)) as StrategyInput),
   id: Number(r.id),
   version: Number(r.version),
+  origin: r.origin as Strategy["origin"],
   activeDemo: r.active_demo === 1,
   activeReal: r.active_real === 1,
   realVersion: r.real_version === null ? null : Number(r.real_version),
@@ -42,11 +43,11 @@ export function createStrategies(db: Db, bus: Bus) {
     if (!r) throw new AppError("Esa estrategia no existe.", 404);
     return toStrategy(r);
   };
-  function add(raw: StrategyInput, note = "Creada"): Strategy {
+  function add(raw: StrategyInput, note = "Creada", origin: Strategy["origin"] = "persona"): Strategy {
     const data = JSON.stringify(check(raw));
     const at = now();
     const id = db.tx(() => {
-      const r = db.get("INSERT INTO strategies(version,data,created_at,updated_at) VALUES(1,?,?,?) RETURNING id", data, at, at)!;
+      const r = db.get("INSERT INTO strategies(version,data,origin,created_at,updated_at) VALUES(1,?,?,?,?) RETURNING id", data, origin, at, at)!;
       db.run("INSERT INTO strategy_versions(strategy_id,version,data,note,created_at) VALUES(?,1,?,?,?)", r.id, data, note, at);
       return Number(r.id);
     });
@@ -70,7 +71,7 @@ export function createStrategies(db: Db, bus: Bus) {
     update(id: number, raw: StrategyInput, note = "Editada"): Strategy {
       const old = get(id);
       const data = JSON.stringify(check(raw));
-      const { id: _i, version, activeDemo: _d, activeReal: _r, realVersion: _v, createdAt: _c, updatedAt: _u, ...before } = old;
+      const { id: _i, version, origin: _o, activeDemo: _d, activeReal: _r, realVersion: _v, createdAt: _c, updatedAt: _u, ...before } = old;
       if (data === JSON.stringify(before)) return old;
       const at = now();
       db.tx(() => {
@@ -82,7 +83,7 @@ export function createStrategies(db: Db, bus: Bus) {
       return get(id);
     },
     duplicate(id: number) {
-      const { id: _i, version: _n, activeDemo: _d, activeReal: _r, realVersion: _v, createdAt: _c, updatedAt: _u, ...data } = get(id);
+      const { id: _i, version: _n, origin: _o, activeDemo: _d, activeReal: _r, realVersion: _v, createdAt: _c, updatedAt: _u, ...data } = get(id);
       return self.add({ ...data, name: data.name.slice(0, 70) + " (copia)" });
     },
     remove(id: number) {
@@ -99,6 +100,21 @@ export function createStrategies(db: Db, bus: Bus) {
       db.audit("yo", (on ? "Activó " : "Desactivó ") + s.name, "", env);
       changed();
       return get(id);
+    },
+    /** Para el laboratorio: crea y enciende o apaga las suyas, y solo en DEMO. REAL queda siempre en manos de la persona. */
+    fromLab(raw: StrategyInput, note: string): Strategy {
+      const s = add(raw, note, "laboratorio");
+      db.audit("robot", "El laboratorio creó " + s.name, note, "demo");
+      changed();
+      return s;
+    },
+    labSwitch(id: number, on: boolean, why: string) {
+      const s = get(id);
+      if (s.origin !== "laboratorio") throw new AppError("El laboratorio solo maneja sus propias estrategias.", 409);
+      if (s.activeDemo === on) return;
+      db.run("UPDATE strategies SET active_demo=? WHERE id=?", on ? 1 : 0, id);
+      db.audit("robot", (on ? "El laboratorio activó " : "El laboratorio apagó ") + s.name, why, "demo");
+      changed();
     },
     authorizeReal(id: number, version: number) {
       const s = get(id);

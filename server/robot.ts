@@ -2,6 +2,7 @@
  * Robot: ciclo continuo del servidor, con o sin la interfaz abierta y con o sin IA. Evalúa cada estrategia activa una vez por
  * vela cerrada y decide qué hacer con la señal según el modo de autonomía.
  */
+import { aligned } from "../shared/options.ts";
 import { candlesNeeded, prepare } from "../shared/strategies.ts";
 import { AUTONOMY, type AutonomyMode, type Env, type Instrument, type RobotState, type RobotStatus, type Signal, type Strategy } from "../shared/types.ts";
 import type { Account } from "./account.ts";
@@ -19,10 +20,12 @@ type Saved = { status: RobotStatus; mode: AutonomyMode; since: string | null };
 type Found = { s: Strategy; i: Instrument; signalId: number; direction: Signal["direction"]; checks: Signal["checks"]; confirmations: number; candleT: number; validUntil: number };
 
 const toSignal = (r: Row): Signal => ({ id: Number(r.id), env: r.env as Env, strategyId: Number(r.strategy_id), strategyVersion: Number(r.strategy_version), strategyName: String(r.strategy_name), instrumentId: String(r.instrument_id), symbol: String(r.symbol), timeframe: Number(r.tf), candleT: Number(r.candle_t), direction: r.direction as Signal["direction"], price: Number(r.price), checks: JSON.parse(String(r.checks)) as Signal["checks"], outcome: String(r.outcome), createdAt: String(r.created_at) });
-/** Una señal vale poco tiempo: pasado este margen el precio ya es otro. */
-export const windowSec = (tf: number) => Math.min(120, Math.max(20, tf * 0.2));
+/** La prueba histórica entra al abrir la vela siguiente: solo se evalúan velas recién cerradas y la orden debe salir enseguida. */
+export const readSec = (tf: number) => Math.min(15, Math.max(8, tf * 0.05));
+export const sendSec = (tf: number) => readSec(tf) + 10;
+const MAX_VETOES = 6;
 
-export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub; risk: Risk; account: Account; strategies: { active(env: Env): Strategy[] }; engine(): Engine; maxInstruments(): number; veto: ((v: VetoInput) => Promise<string | null>) | null; vetoOn(): boolean }) {
+export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub; risk: Risk; account: Account; strategies: { active(env: Env): Strategy[] }; engine(): Engine; maxInstruments(): number; veto: ((v: VetoInput) => Promise<string | null>) | null; vetoOn(): boolean; /** El laboratorio está encendido: puede arrancar sin estrategias, porque las trae él. */ labOn(): boolean }) {
   const { db, bus, notices, hub, risk, account, strategies } = deps;
   const load = (env: Env): Saved => ({ status: "detenido", mode: "manual", since: null, ...db.getSetting<Partial<Saved>>("robot." + env) });
   const state: Record<Env, Saved> = { demo: load("demo"), real: load("real") };
@@ -72,7 +75,8 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
       const last = close - s.timeframe;
       const key = env + "|" + s.id + "|" + s.version + "|" + i.id;
       if (seen.get(key) === last || at - close < 1) return;
-      if (at - close > windowSec(s.timeframe)) return void seen.set(key, last); // llegó tarde: espera la próxima vela
+      if (!aligned(s.mode, close, s.timeframe * s.holdCandles)) return void seen.set(key, last); // desde esta vela no existe la duración exacta
+      if (at - close > readSec(s.timeframe)) return void seen.set(key, last); // llegó tarde: espera la próxima vela
       try {
         const c = await hub.candles(i.id, s.timeframe, candlesNeeded(s), Math.max(500, (at - close) * 1000 - 200));
         const n = c.closed.length - 1;
@@ -86,8 +90,9 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
           env, s.id, s.version, s.name, i.id, i.symbol, s.timeframe, last, hit.direction, c.closed[n].c, JSON.stringify(hit.checks), "Mostrada", now(),
         );
         if (!row) return;
-        notices.add({ kind: "senal", title: "Señal de " + (hit.direction === "alza" ? "compra" : "venta") + " en " + i.name, body: s.name + ": " + hit.checks.filter((k) => k.ok).map((k) => k.label).join(", ") + ".", link: "motor" });
-        found.push({ s, i, signalId: Number(row.id), direction: hit.direction, checks: hit.checks, confirmations: hit.confirmations, candleT: last, validUntil: Date.now() + (close + windowSec(s.timeframe) - hub.clock(i.id)) * 1000 });
+        // Si el robot opera solo, avisa la operación; una señal aparte sería ruido.
+        if (state[env].mode === "manual" || state[env].mode === "asistido") notices.add({ kind: "senal", title: "Señal de " + (hit.direction === "alza" ? "compra" : "venta") + " en " + i.name, body: s.name + ": " + hit.checks.filter((k) => k.ok).map((k) => k.label).join(", ") + ".", link: "motor" });
+        found.push({ s, i, signalId: Number(row.id), direction: hit.direction, checks: hit.checks, confirmations: hit.confirmations, candleT: last, validUntil: Date.now() + (close + sendSec(s.timeframe) - hub.clock(i.id)) * 1000 });
       } catch (e) {
         failure = i.symbol + ": " + errorText(e);
       }
@@ -95,8 +100,11 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     if (found.length) bus.changed("senales");
     // Con varias señales a la vez, primero la de más condiciones cumplidas y luego la de mejor pago.
     const pay = (f: Found) => f.i.modes.find((m) => m.kind === f.s.mode)?.payout ?? 0;
-    for (const f of found.sort((a, b) => b.confirmations - a.confirmations || pay(b) - pay(a))) {
-      const outcome = await act(env, f).catch((e: unknown) => errorText(e));
+    found.sort((a, b) => b.confirmations - a.confirmations || pay(b) - pay(a));
+    // Las consultas a la IA van juntas: en fila, las últimas saldrían tarde.
+    const vetoes = found.map((f, k) => ask(env, f, k));
+    for (const [k, f] of found.entries()) {
+      const outcome = await act(env, f, vetoes[k]).catch((e: unknown) => errorText(e));
       db.run("UPDATE signals SET outcome=? WHERE id=?", outcome.slice(0, 400), f.signalId);
       bus.changed("senales");
     }
@@ -106,7 +114,15 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     message = failure;
   }
 
-  async function act(env: Env, f: Found): Promise<string> {
+  /** Opinión de la IA. Las estrategias del laboratorio no la piden: se mide la regla tal como se probó. */
+  async function ask(env: Env, f: Found, k: number): Promise<string | null> {
+    const st = state[env];
+    if (st.status !== "activo" || (st.mode !== "autonomo" && st.mode !== "semiautonomo") || !deps.vetoOn() || !deps.veto || f.s.origin === "laboratorio") return null;
+    if (k >= MAX_VETOES) return "No se envió: había otras señales mejores";
+    const why = await deps.veto({ strategy: f.s, instrument: f.i, direction: f.direction, checks: f.checks, env });
+    return why && "Vetada por la IA: " + why;
+  }
+  async function act(env: Env, f: Found, veto: Promise<string | null>): Promise<string> {
     const st = state[env];
     if (st.mode === "manual") return "Mostrada: modo manual";
     if (st.status !== "activo") return "Mostrada: robot en pausa";
@@ -114,12 +130,10 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     if (!f.i.modes.some((m) => m.kind === f.s.mode && m.executable)) return "Solo análisis: este instrumento no se ejecuta en BradTrade";
     if (env === "real" && !account.armed()) return "Mostrada: ejecución REAL bloqueada";
     const auto = st.mode !== "asistido";
-    if (auto && deps.vetoOn() && deps.veto) {
-      const why = await deps.veto({ strategy: f.s, instrument: f.i, direction: f.direction, checks: f.checks, env });
-      if (why) return "Vetada por la IA: " + why;
-      // Pudo pausarse mientras la IA respondía.
-      if (state[env].status !== "activo") return "Mostrada: robot en pausa";
-    }
+    const no = await veto;
+    if (no) return no;
+    // Pudo pausarse mientras la IA respondía.
+    if (state[env].status !== "activo") return "Mostrada: robot en pausa";
     const o = await deps.engine().submit(
       {
         key: [env, f.s.id, f.i.id, f.s.timeframe, f.candleT].join("|"), env, origin: "robot", instrumentId: f.i.id, mode: f.s.mode, direction: f.direction, durationSec: f.s.timeframe * f.s.holdCandles, strategyId: f.s.id, strategyVersion: f.s.version,
@@ -143,7 +157,7 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     start(env: Env) {
       if (env !== account.env()) throw new AppError("Cambia primero a ese entorno.", 409);
       if (state[env].status === "emergencia") throw new AppError("Hay una parada de emergencia. Rearma el robot primero.", 409);
-      if (!strategies.active(env).length) throw new AppError("Activa al menos una estrategia para " + env.toUpperCase() + ".", 409);
+      if (!strategies.active(env).length && !(env === "demo" && deps.labOn())) throw new AppError("Activa al menos una estrategia para " + env.toUpperCase() + ".", 409);
       if (env === "real" && state.real.mode !== "manual" && !account.armed()) throw new AppError("Habilita la ejecución REAL en Cuentas o usa el modo Manual.", 409);
       set(env, "activo", "Inició el robot");
     },
@@ -167,7 +181,7 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
       for (const env of ["demo", "real"] as const) set(env, "emergencia", "PARADA DE EMERGENCIA");
       account.disarm("Parada de emergencia");
       const open = deps.engine().counts("demo").openOrders + deps.engine().counts("real").openOrders;
-      notices.add({ kind: "riesgo", level: "critico", title: "Parada de emergencia activada", body: open ? "Hay " + open + " operaciones abiertas en el bróker: no se pueden cancelar y se vigilan hasta su cierre." : "No hay operaciones abiertas.", link: "robot" });
+      notices.add({ kind: "riesgo", level: "critico", title: "Parada de emergencia activada", body: open ? "Hay " + open + " operaciones abiertas en el bróker: no se pueden cancelar y se vigilan hasta su cierre." : "No hay operaciones abiertas.", link: "panel" });
     },
     rearm() {
       deps.engine().setEmergency(false);

@@ -145,19 +145,29 @@ export function parsePosition(raw: unknown): (Omit<OrderClosed, "brokerId"> & { 
 }
 
 export type OptionRow = { id: string; activeId: number | null; direction: Direction | null; amount: number | null; created: number | null; closed: OrderClosed | null };
-/** Respuesta de get-options y aviso socket-option-closed. */
+/** Precio de cierre: a veces llega en millonésimas. Se acepta solo la lectura que cuadra con el de apertura. */
+function closeOf(raw: unknown, open: number | null): number | null {
+  const v = n(raw);
+  if (v === null || open === null || open <= 0) return null;
+  return [v, v / 1e6].find((x) => x > open / 3 && x < open * 3) ?? null;
+}
+/**
+ * Respuesta de get-options y aviso socket-option-closed. IQ Option mezcla unidades: "amount" puede venir en millonésimas y
+ * "sum" trae entonces el monto real. Un monto enorme sin "sum" no se adivina: queda desconocido y se consulta el historial.
+ */
 export function parseOptionRow(raw: unknown, isClosed: boolean): OptionRow | null {
   if (!isObj(raw)) return null;
   const id = Array.isArray(raw.id) ? raw.id[0] : (raw.id ?? raw.option_id);
   if (typeof id !== "number" && typeof id !== "string") return null;
-  const amount = n(raw.amount) ?? n(raw.sum);
+  const plain = n(raw.amount);
+  const amount = n(raw.sum) ?? (plain !== null && plain >= 1e6 ? null : plain);
   const created = n(raw.created) ?? n(raw.open_time) ?? n(raw.created_millisecond);
   let closed: OrderClosed | null = null;
   const win = raw.win ?? raw.result;
   const back = n(raw.win_amount) ?? n(raw.profit_amount);
   if (isClosed && amount !== null && (win === "win" || win === "loose" || win === "loss" || win === "equal")) {
     const pnl = win === "equal" ? 0 : win === "win" ? (back === null ? null : Math.round((back - amount) * 100) / 100) : -amount;
-    if (pnl !== null) closed = { kind: raw.option_type_id === 1 || raw.type_name === "binary" ? "binary" : "turbo", brokerId: String(id), result: outcome(pnl), pnl, openPrice: n(raw.exp_value) === null ? null : n(raw.value), closePrice: n(raw.exp_value) };
+    if (pnl !== null) closed = { kind: raw.option_type_id === 1 || raw.type_name === "binary" ? "binary" : "turbo", brokerId: String(id), result: outcome(pnl), pnl, openPrice: n(raw.value), closePrice: closeOf(raw.exp_value, n(raw.value)) };
   }
   return { id: String(id), activeId: n(raw.active_id) ?? n(raw.act), direction: raw.dir === "call" || raw.direction === "call" ? "alza" : raw.dir === "put" || raw.direction === "put" ? "baja" : null, amount, created: created === null ? null : seconds(created) * 1000, closed };
 }
@@ -170,23 +180,7 @@ export function parseDigitalPayout(msg: unknown): number | null {
   return ask !== null && ask > 0 && ask < 100 ? Math.floor(((100 - ask) / ask) * 100) / 100 : null;
 }
 
-/**
- * Vencimiento en segundos UTC. Turbo: minuto en punto con más de 30 s de margen. Binaria: cuartos de hora con más de 5 min.
- * Digital: múltiplos de su duración con más de 30 s.
- */
-export function expiryFor(kind: OptionKind, nowSec: number, durationSec: number): number {
-  const minutes = Math.round(durationSec / 60);
-  const first = (step: number, margin: number) => (Math.floor((nowSec + margin) / step) + 1) * step;
-  if (kind === "turbo") return first(60, 30) + (minutes - 1) * 60;
-  if (kind === "binary") {
-    const base = first(900, 300);
-    return base + Math.max(0, Math.round((nowSec + durationSec - base) / 900)) * 900;
-  }
-  return first(minutes * 60, 30);
-}
 export function digitalInstrument(activeId: number, expiry: number, minutes: number, d: Direction): string {
   const s = new Date(expiry * 1000).toISOString();
   return "do" + activeId + "A" + s.slice(0, 10).replaceAll("-", "") + "D" + s.slice(11, 16).replace(":", "") + "00T" + minutes + "M" + (d === "alza" ? "C" : "P") + "SPT";
 }
-/** Duraciones que admite cada modalidad, en minutos. */
-export const DURATIONS: Record<OptionKind, number[]> = { turbo: [1, 2, 3, 4, 5], binary: [15, 30, 45, 60, 120, 180, 240], digital: [1, 5, 15] };

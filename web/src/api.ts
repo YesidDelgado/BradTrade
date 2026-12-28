@@ -6,7 +6,7 @@ export async function api<T = unknown>(method: "GET" | "POST" | "PUT" | "DELETE"
   const payload = method === "GET" || method === "DELETE" ? undefined : JSON.stringify(body ?? {});
   let res: Response;
   try {
-    res = await fetch(url, { method, headers: { "x-bradtrade": "1", ...(payload === undefined ? {} : { "content-type": "application/json" }) }, body: payload });
+    res = await fetch(url, { method, headers: { "x-bradtrade": "1", ...(payload === undefined ? {} : { "content-type": "application/json" }) }, body: payload, signal: method === "GET" ? AbortSignal.timeout(30_000) : undefined });
   } catch {
     throw new Error("BradTrade no responde. Revisa que su ventana siga abierta.");
   }
@@ -18,20 +18,27 @@ export const post = <T = unknown>(url: string, body?: unknown) => api<T>("POST",
 export const put = <T = unknown>(url: string, body: unknown) => api<T>("PUT", url, body);
 
 // ---------- recursos compartidos que se actualizan solos ----------
-export type Topic = "estado" | "mercado" | "ordenes" | "senales" | "estrategias" | "avisos" | "ia" | "noticias" | "auditoria";
+export type Topic = "estado" | "mercado" | "ordenes" | "senales" | "estrategias" | "avisos" | "ia" | "noticias" | "auditoria" | "laboratorio";
 type Snapshot = { data: unknown; error: string | null; loading: boolean };
-type Resource = { snap: Snapshot; topics: Topic[]; subs: Set<() => void>; seq: number };
+type Resource = { snap: Snapshot; topics: Topic[]; subs: Set<() => void>; busy: boolean; again: boolean };
 const resources = new Map<string, Resource>();
 const EMPTY: Snapshot = { data: undefined, error: null, loading: true };
 
 function refresh(url: string) {
   const r = resources.get(url);
   if (!r) return;
-  const seq = ++r.seq;
+  // Una lectura a la vez. Lo que cambie mientras tanto se lee al terminar: así ninguna respuesta se descarta, aunque los
+  // cambios lleguen más rápido que las respuestas.
+  if (r.busy) return void (r.again = true);
+  r.busy = true;
   const set = (snap: Snapshot) => {
-    if (seq !== r.seq) return; // llegó una respuesta más nueva
     r.snap = snap;
+    r.busy = false;
     for (const f of r.subs) f();
+    if (r.again) {
+      r.again = false;
+      refresh(url);
+    }
   };
   api("GET", url).then(
     (data) => set({ data, error: null, loading: false }),
@@ -40,7 +47,7 @@ function refresh(url: string) {
 }
 export function useApi<T>(url: string | null, ...topics: Topic[]) {
   const key = url ?? "";
-  if (url && !resources.has(url)) resources.set(url, { snap: EMPTY, topics, subs: new Set(), seq: 0 });
+  if (url && !resources.has(url)) resources.set(url, { snap: EMPTY, topics, subs: new Set(), busy: false, again: false });
   const snap = useSyncExternalStore(
     (f) => {
       const r = resources.get(key);

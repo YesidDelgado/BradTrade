@@ -3,9 +3,9 @@
  * el bróker no confirme. Una orden sin respuesta queda "incierta": se busca leyendo y nunca se repite.
  */
 import type { Candle, Direction, Env, OptionKind, Order, OrderStatus, RiskCheck } from "../../shared/types.ts";
+import { DURATIONS, lastsAsPlanned } from "../../shared/options.ts";
 import type { Account } from "../account.ts";
 import type { IqConnector } from "../broker/iqoption/connector.ts";
-import { DURATIONS } from "../broker/iqoption/parse.ts";
 import { BrokerError, type OrderClosed } from "../broker/types.ts";
 import type { Bus } from "../bus.ts";
 import { now, type Db, type Row } from "../db.ts";
@@ -69,7 +69,7 @@ export function createEngine(deps: { db: Db; bus: Bus; notices: Notices; hub: Hu
   };
 
   /** Lee todo lo que las reglas necesitan, en el momento. */
-  async function context(env: Env, instrumentId: string, mode: OptionKind, timeframe: number | null, auto: boolean): Promise<Context> {
+  async function context(env: Env, instrumentId: string, mode: OptionKind, timeframe: number | null, auto: boolean, durationSec?: number): Promise<Context> {
     const b = brokers[env];
     const st = b.status();
     const instrument = instrumentId.startsWith("iq:") ? hub.find(instrumentId) : null;
@@ -81,7 +81,7 @@ export function createEngine(deps: { db: Db; bus: Bus; notices: Notices; hub: Hu
     const q = hub.quote(instrumentId);
     // El reloj del bróker y el de este equipo pueden diferir: la edad se mide con el del bróker.
     const quoteAt = q ? q.at - (b.serverNow() - Date.now()) : null;
-    return { connected: b.ready(), accountVerified: st.accountVerified, balance: st.balance, latencyMs: st.latencyMs, instrument, listAgeMs: hub.listAge(), payout, quoteAt, emergency, events: news.events(), eventsFresh: news.eventsFresh(), restricted: auto && deps.mode(env) === "semiautonomo" };
+    return { connected: b.ready(), accountVerified: st.accountVerified, balance: st.balance, latencyMs: st.latencyMs, instrument, listAgeMs: hub.listAge(), payout, quoteAt, emergency, onTime: durationSec === undefined || lastsAsPlanned(mode, b.serverNow() / 1000, durationSec), events: news.events(), eventsFresh: news.eventsFresh(), restricted: auto && deps.mode(env) === "semiautonomo" };
   }
 
   async function submit(n: NewOrder, needsApproval: boolean): Promise<Order> {
@@ -89,7 +89,7 @@ export function createEngine(deps: { db: Db; bus: Bus; notices: Notices; hub: Hu
       const st = brokers[n.env].status();
       const auto = n.origin !== "persona";
       if (!DURATIONS[n.mode].includes(n.durationSec / 60)) throw new AppError("Esa duración no existe para esta modalidad.");
-      const x = await context(n.env, n.instrumentId, n.mode, n.timeframe ?? null, auto);
+      const x = await context(n.env, n.instrumentId, n.mode, n.timeframe ?? null, auto, n.durationSec);
       const amount = n.amount ?? risk.amountFor(n.env, x.balance ?? 0);
       const symbol = x.instrument?.symbol ?? n.instrumentId;
       const c: Candidate = { env: n.env, instrumentId: n.instrumentId, symbol, mode: n.mode, direction: n.direction, amount, strategyId: n.strategyId ?? null, strategyVersion: n.strategyVersion ?? null, auto };
@@ -128,7 +128,7 @@ export function createEngine(deps: { db: Db; bus: Bus; notices: Notices; hub: Hu
     changed();
     try {
       const ack = await brokers[o.env].placeOrder({
-        env: o.env, kind: o.mode, instrumentId: o.instrumentId, direction: o.direction, amount: o.amount, durationSec: o.durationSec,
+        env: o.env, kind: o.mode, instrumentId: o.instrumentId, direction: o.direction, amount: o.amount, durationSec: o.durationSec, exact: o.strategyId !== null,
         guard() {
           if (emergency) throw new Error("Parada de emergencia activa.");
           if (Date.now() > validUntil) throw new Error("La señal venció antes de enviarse.");
@@ -169,6 +169,9 @@ export function createEngine(deps: { db: Db; bus: Bus; notices: Notices; hub: Hu
     close(Number(r.id), c);
   }
   function close(id: number, c: OrderClosed) {
+    // No se puede perder más de lo apostado ni ganar varias veces el monto en una opción simple. Si pasa, se leyó mal: sigue abierta y se consulta.
+    const was = get(id);
+    if (c.pnl < -was.amount - 0.01 || (was.mode !== "digital" && c.pnl > was.amount * 3)) return void db.audit("sistema", "Descartó un resultado imposible de " + was.symbol, money(c.pnl, was.currency) + " con un monto de " + was.amount + ". Se volverá a consultar.", was.env);
     const done = db.run("UPDATE orders SET status='cerrada', broker_id=coalesce(broker_id,?), result=?, pnl=?, open_price=coalesce(open_price,?), close_price=?, closed_at=?, message=NULL WHERE id=? AND status IN ('abierta','incierta','enviando')", c.brokerId, c.result, c.pnl, c.openPrice, c.closePrice, now(), id).changes;
     if (!done) return;
     const o = get(id);
@@ -228,7 +231,7 @@ export function createEngine(deps: { db: Db; bus: Bus; notices: Notices; hub: Hu
           finish(id, "vencida", "La señal venció sin aprobarse.");
           throw new AppError("La señal venció. Espera una nueva.", 409);
         }
-        const x = await context(o.env, o.instrumentId, o.mode, o.timeframe, false);
+        const x = await context(o.env, o.instrumentId, o.mode, o.timeframe, false, o.durationSec);
         const r = risk.evaluate({ env: o.env, instrumentId: o.instrumentId, symbol: o.symbol, mode: o.mode, direction: o.direction, amount: o.amount, strategyId: o.strategyId, strategyVersion: versionOf(id), auto: o.origin === "robot", self: id }, x);
         db.run("UPDATE orders SET risk=?, payout=? WHERE id=?", JSON.stringify(r.checks), x.payout, id);
         if (!r.ok) {

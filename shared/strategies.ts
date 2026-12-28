@@ -102,6 +102,28 @@ export const STRATEGIES: Record<StrategyKind, Def> = {
       };
     },
   },
+  reversion: {
+    name: "Regreso a la media",
+    about: "Entra en contra cuando el precio cierra muy lejos de su media.",
+    params: [P("periodo", "Periodo", 20, 8, 100, 1, [12, 20, 30, 48]), P("desv", "Desviaciones", 2.5, 1.5, 4, 0.1, [2, 2.5, 3])],
+    warmup: (p) => Math.max(p.periodo, 30) + 5,
+    prepare(c, p) {
+      const x = closes(c);
+      const b = bollinger(x, p.periodo, p.desv);
+      const a = adx(c).adx;
+      const range = atr(c);
+      return (i) => {
+        const d: Direction | null = x[i] < b.lower[i] ? "alza" : x[i] > b.upper[i] ? "baja" : null;
+        if (!d) return null;
+        const wick = d === "alza" ? Math.min(c[i].o, c[i].c) - c[i].l : c[i].h - Math.max(c[i].o, c[i].c);
+        return hit(d, { label: "Cierre lejos de la media", ok: true, detail: "Cierre " + price(x[i]) + ", límite " + price(d === "alza" ? b.lower[i] : b.upper[i]) }, [
+          { label: "Sin tendencia fuerte", ok: a[i] < 30, detail: "ADX " + num(a[i], 1) + ", máximo 30" },
+          { label: "Movimiento brusco", ok: c[i].h - c[i].l >= range[i - 1] * 1.5, detail: "Rango " + price(c[i].h - c[i].l) + ", ATR " + price(range[i - 1]) },
+          { label: "Rechazo en el extremo", ok: wick >= (c[i].h - c[i].l) * 0.25, detail: "Mecha " + price(wick) },
+        ]);
+      };
+    },
+  },
   accion_precio: {
     name: "Acción del precio",
     about: "Entra con martillo, pin bar o envolvente cerca de un soporte o resistencia.",
