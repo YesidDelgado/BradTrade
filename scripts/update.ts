@@ -41,7 +41,7 @@ try {
   } else console.log("Esta carpeta no tiene un repositorio de origen: se actualizan solo las dependencias y la interfaz.");
   run("npm install --no-audit --no-fund");
   run("npm run build");
-  console.log("\nListo. Abre BradTrade con Iniciar-BradTrade o npm start.\n");
+  console.log("\nListo. Abre BradTrade con npm start.\n");
 } catch (e) {
   console.error("\nNo se pudo actualizar: " + (e instanceof Error ? e.message : e) + "\n");
   process.exit(1);

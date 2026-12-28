@@ -1,6 +1,6 @@
 import { CheckCheck } from "lucide-react";
 import { useState } from "react";
-import { NOTICE_LABEL, type ChannelId, type ChannelState, type Notice, type NoticeKind } from "../../../shared/types.ts";
+import { NOTICE_LABEL, type ChannelId, type ChannelState, type Notice, type NoticeKind, type SummaryConfig } from "../../../shared/types.ts";
 import { api, post, put, useApi, useAppState } from "../api.ts";
 import { ago, dt } from "../format.ts";
 import { go } from "../nav.ts";
@@ -32,9 +32,9 @@ export function Avisos() {
           {channels.data?.map((c) => (
             <li key={c.id}>
               <span className="grow">
-                <strong>{c.name}</strong> <span className="hint">{c.lastError ?? (c.lastOkAt ? "Último envío " + ago(c.lastOkAt) : c.ready ? c.kinds.length + " tipos de aviso" : "Sin configurar")}</span>
+                <strong>{c.name}</strong> <span className="hint">{c.lastError ?? c.commandsError ?? (c.lastOkAt ? "Último envío " + ago(c.lastOkAt) : c.ready ? c.kinds.length + " tipos de aviso" : "Sin configurar")}</span>
               </span>
-              {c.lastError ? <Tag tone="down">Falló</Tag> : c.enabled && c.ready ? <Tag tone="up">Activo</Tag> : c.ready ? <Tag>Apagado</Tag> : null}
+              {c.lastError ? <Tag tone="down">Falló</Tag> : c.enabled && c.ready && c.commandsError ? <Tag tone="warn">Solo envía</Tag> : c.enabled && c.ready ? <Tag tone="up">Activo</Tag> : c.ready ? <Tag>Apagado</Tag> : null}
               {c.ready && (
                 <ActionButton
                   action={() =>
@@ -51,6 +51,7 @@ export function Avisos() {
           ))}
         </ul>
       </Card>
+      <Daily />
       <Wait r={r} />
       <div className="row"><select className="auto" aria-label="Tipo de aviso" value={kind} onChange={(e) => setKind(e.target.value as NoticeKind | "")}>
         <option value="">Todos los avisos</option>
@@ -108,17 +109,52 @@ export function Avisos() {
   );
 }
 
+function Daily() {
+  const r = useApi<SummaryConfig>("/api/resumen");
+  const [draft, setDraft] = useState<{ on: boolean; at: string } | null>(null);
+  const toast = useToast();
+  if (!r.data) return <Wait r={r} />;
+  const c = draft ?? r.data;
+  return (
+    <Card
+      title="Resumen diario"
+      note="Qué estudió, si operó, cuánto ganó o perdió y, si no hizo nada, por qué. Llega aquí y a los canales que lo tengan marcado."
+      action={<ActionButton action={() => post("/api/resumen/enviar").then(() => toast("Resumen enviado."))}>Enviar ahora</ActionButton>}
+    >
+      <div className="row wrap">
+        <Switch checked={c.on} onChange={(on) => setDraft({ on, at: c.at })} label="Enviarlo cada día" />
+        <input className="auto" type="time" aria-label="Hora del resumen" disabled={!c.on} value={c.at} onChange={(e) => e.target.value && setDraft({ on: c.on, at: e.target.value })} />
+        <ActionButton
+          disabled={!draft}
+          action={() =>
+            put("/api/resumen", { on: c.on, at: c.at }).then(() => {
+              setDraft(null);
+              r.reload();
+              toast("Guardado.");
+            })
+          }
+        >
+          Guardar
+        </ActionButton>
+      </div>
+    </Card>
+  );
+}
+
 function Channel({ c, onClose }: { c: ChannelState; onClose(): void }) {
   const fields = { telegram: ["chatId"], gchat: [], correo: ["servidor", "puerto", "usuario", "para"] }[c.id];
   const [pub, setPub] = useState<Record<string, string>>(c.public);
   const [secret, setSecret] = useState("");
   const [enabled, setEnabled] = useState(c.enabled || !c.ready);
   const [kinds, setKinds] = useState(c.kinds);
+  const [commands, setCommands] = useState(c.ready ? c.commands : true);
   return (
     <Dialog title={c.name} onClose={onClose}>
       <div className="stack pad">
         {c.lastError && <Banner tone="bad">{c.lastError}</Banner>}
         <Switch checked={enabled} onChange={setEnabled} label="Enviar avisos a este canal" />
+        {c.id === "telegram" && <Switch checked={commands} onChange={setCommands} label="Atender lo que escribas al bot" hint="/estado, /resumen y /parar, solo desde tu chat privado. No puede operar ni rearmar." />}
+        {c.commandsError && <Banner tone="warn">{c.commandsError}</Banner>}
         <Field label={SECRET[c.id][0]} hint={c.ready ? "Ya está guardado y cifrado. Escribe otro para cambiarlo." : SECRET[c.id][1]}>
           <input type="password" autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} />
         </Field>
@@ -146,7 +182,7 @@ function Channel({ c, onClose }: { c: ChannelState; onClose(): void }) {
           )}
           <span className="grow" />
           <Button onClick={onClose}>Cancelar</Button>
-          <ActionButton kind="primary" action={() => put("/api/canales/" + c.id, { enabled, kinds, public: Object.fromEntries(fields.map((f) => [f, pub[f] ?? ""])), ...(secret.trim() ? { secret } : {}) }).then(onClose)}>
+          <ActionButton kind="primary" action={() => put("/api/canales/" + c.id, { enabled, kinds, commands, public: Object.fromEntries(fields.map((f) => [f, pub[f] ?? ""])), ...(secret.trim() ? { secret } : {}) }).then(onClose)}>
             Guardar
           </ActionButton>
         </div>

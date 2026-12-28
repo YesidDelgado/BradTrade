@@ -1,5 +1,51 @@
 # Cambios
 
+## 1.3.0 (28 de diciembre de 2026)
+
+**Laboratorio**
+
+- Nuevo estudio de **otros mercados**: forex, cripto, acciones, índices y materias primas, con operaciones de un día a un mes, años de precios y los costos que cobra IQ Option. Solo mide: no envía órdenes.
+- El examen es más difícil de pasar por suerte: cuenta cuántas reglas se han examinado antes con casi los mismos precios y, a más intentos, más exige. Muestra lo que logró cada regla y lo que se le pedía.
+- Estudia una vez al día en vez de cada 6 horas.
+
+**Avisos**
+
+- **Resumen diario**, a las 8 p. m. o a la hora que elijas: qué estudió, si operó, cuánto ganó o perdió y, si no hizo nada, por qué.
+- **Aviso de interrupción**: si el equipo se suspendió o BradTrade se cerró con el robot en marcha, dice desde cuándo y hasta cuándo.
+- **Telegram en los dos sentidos**: escribe `/estado`, `/resumen` o `/parar` a tu bot. Solo atiende tu chat privado y no puede operar ni rearmar.
+- Un aviso que no salió por falta de internet se intenta de nuevo.
+
+**Operaciones**
+
+- **Exportar a Excel** todas las órdenes.
+
+**Instalación**
+
+- `npm run demo` abre una demostración con datos inventados, sin cuenta. Al cerrarla se borra.
+
+## 1.2.0 (28 de diciembre de 2026)
+
+**Laboratorio**
+
+- El examen usa casi 10 meses de precios en vez de 3, siempre con los mismos 21 pares. Antes los mercados cambiaban con la hora y cada estudio decía algo distinto.
+- Las reglas que ya están a prueba se examinan con todo ese historial. La que pierde se retira ese mismo día, sin esperar 100 operaciones.
+- Para pasar no basta con ganar por poco: la ganancia debe superar su margen de error en la mitad que no se usó para elegir.
+- Dice si está **Operando**, **En espera** o **Detenido**, por qué y a qué hora abre su próximo mercado. Antes decía "Encendido" aunque nada operara.
+- Estudia cada 6 horas. Repetirlo más seguido solo daba más ocasiones de acertar por suerte.
+- Lo que retira sale de **Estrategias** y queda en su historia.
+
+**Interfaz**
+
+- **Rearmar** ya no aparece en el sitio de **Parar todo**: un doble clic volvía a detener todo. Ahora está en el aviso rojo y, con el laboratorio encendido, también reanuda el robot.
+
+**Instalación**
+
+- La guía usa solo comandos de `npm`. Los accesos `.bat` son personales y ya no van en el repositorio.
+
+**Datos**
+
+- La copia diaria ya no guarda las velas, que se vuelven a descargar. Ocupa mucho menos.
+
 ## 1.1.0 (28 de diciembre de 2026)
 
 **Laboratorio**
@@ -40,4 +86,3 @@ Primera versión.
 - Diez proveedores de IA con enrutador, y ocho agentes que solo leen, proponen o vetan.
 - Avisos en la aplicación, Telegram, Google Chat y correo.
 - Rendimiento, historial, auditoría y copia diaria.
-- Accesos de Windows para abrir, detener y actualizar.

@@ -116,6 +116,13 @@ export function createStrategies(db: Db, bus: Bus) {
       db.audit("robot", (on ? "El laboratorio activó " : "El laboratorio apagó ") + s.name, why, "demo");
       changed();
     },
+    /** Quita de la lista una regla que el laboratorio retiró. Sus operaciones y su historia se conservan. */
+    labRemove(id: number) {
+      const s = get(id);
+      if (s.origin !== "laboratorio" || s.activeDemo || s.activeReal || s.realVersion) return;
+      db.run("UPDATE strategies SET deleted_at=? WHERE id=?", now(), id);
+      changed();
+    },
     authorizeReal(id: number, version: number) {
       const s = get(id);
       if (!db.get("SELECT 1 FROM strategy_versions WHERE strategy_id=? AND version=?", id, version)) throw new AppError("Esa versión no existe.", 404);

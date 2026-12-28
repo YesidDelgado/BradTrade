@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { judge, TRIAL } from "../server/lab/lab.ts";
-import { catalogue, segment, signature, study, validIdea, type Series } from "../server/lab/study.ts";
+import { catalogue, pack, recheck, segment, signature, study, unpack, validIdea, type Series } from "../server/lab/study.ts";
 import { aligned } from "../shared/options.ts";
 import { wilson } from "../shared/stats.ts";
 import type { LabState } from "../shared/types.ts";
@@ -30,7 +30,17 @@ test("laboratorio: el tramo final no influye en qué reglas se eligen", () => {
   const other = study(s.map((x) => ({ ...x, candles: x.candles.map((c, i) => (i < cut ? c : { ...c, c: c.o * 2 - c.c, h: c.h + 3, l: c.l - 3 })) })), ideas);
   assert.ok(r.best.length > 0);
   assert.deepEqual(r.best.map((b) => [signature(b.rule), b.fit, b.check]), other.best.map((b) => [signature(b.rule), b.fit, b.check]));
-  for (const b of r.best) assert.equal(b.passed, b.fit.net > 0 && b.check.net > 0 && b.check.trades >= 25 && b.final.net > 0 && b.final.trades >= 25);
+  for (const b of r.best.filter((x) => x.passed)) assert.ok(b.fit.net > 0 && b.check.net > 0 && b.check.trades >= 25 && b.final.net > 0 && b.final.trades >= 25);
+  for (const b of r.best.filter((x) => !x.passed)) assert.match(b.verdict, /^(Falló|Ganó, pero|Muy pocas)/);
+});
+
+test("laboratorio: una regla a prueba se vuelve a medir solo en sus mercados, y las velas viajan sin cambiar", () => {
+  const s = market();
+  assert.deepEqual(s.map((x) => unpack(pack(x))), s);
+  const { rule } = catalogue(2)[0];
+  const [all, one, none] = recheck(s, [{ rule, ids: s.map((x) => x.id) }, { rule, ids: [s[0].id] }, { rule, ids: [] }]);
+  assert.ok(all.trades > one.trades && one.trades > 0);
+  assert.deepEqual([none.trades, none.winRate], [0, null]);
 });
 
 test("laboratorio: la suerte se mide por día, no por operación", () => {
@@ -66,6 +76,7 @@ test("laboratorio: se enciende en un paso, estudia, prueba en DEMO, retira y nun
   const mine = w.brad.strategies.list()[0];
   await w.call("POST", "/api/estrategias/" + mine.id + "/activar", { env: "demo", on: true });
   assert.equal(w.brad.lab.on(), false, "viene apagado");
+  assert.equal(w.brad.lab.state().activity.state, "apagado");
 
   const on = await w.call("POST", "/api/laboratorio/encender");
   assert.deepEqual([on.status, on.body.turnedOff], [200, [mine.name]], on.text);
@@ -84,6 +95,14 @@ test("laboratorio: se enciende en un paso, estudia, prueba en DEMO, retira y nun
   assert.equal(own.length, s.trials.length);
   assert.ok(own.every((x) => x.activeDemo && !x.activeReal && x.realVersion === null));
   assert.equal(fake.state.orders.length, 0, "estudiar no envía órdenes");
+  assert.equal(s.activity.state, "operando", s.activity.text);
+  await w.call("POST", "/api/robot/emergencia");
+  assert.match(w.brad.lab.state().activity.text, /Parar todo/, "encendido no quiere decir que opere");
+  assert.equal(w.brad.lab.state().activity.state, "detenido");
+  await w.call("POST", "/api/robot/rearmar");
+  assert.equal(w.brad.lab.state().activity.state, "detenido", "rearmar no pone a operar por su cuenta");
+  await w.call("POST", "/api/robot/iniciar");
+  assert.equal(w.brad.lab.state().activity.state, "operando");
 
   // Veinte derrotas confirmadas: se retira sola y se apaga.
   const first = s.trials[0];
@@ -92,7 +111,8 @@ test("laboratorio: se enciende en un paso, estudia, prueba en DEMO, retira y nun
   s = (await w.call<LabState>("GET", "/api/laboratorio")).body;
   const gone = s.trials.find((x) => x.id === first.id)!;
   assert.deepEqual([gone.status, gone.live.trades, gone.live.net], ["retirada", 20, -40]);
-  assert.equal(w.brad.strategies.get(first.strategyId).activeDemo, false);
+  assert.ok(!w.brad.strategies.list().some((x) => x.id === first.strategyId), "lo retirado sale de Estrategias");
+  assert.equal(gone.name, first.name, "y sigue en la historia del laboratorio");
 
   await w.call("POST", "/api/laboratorio/apagar");
   assert.equal(w.brad.robot.state("demo").status, "detenido");

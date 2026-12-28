@@ -1,12 +1,12 @@
-import { Check, LogIn, Play } from "lucide-react";
+import { Check, LogIn } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AuditEntry, LabState, Order, Performance } from "../../../shared/types.ts";
-import { post, useApi, useAppState } from "../api.ts";
-import { ago, envName, hm, n, pct, signed, tone } from "../format.ts";
+import { useApi, useAppState } from "../api.ts";
+import { ago, dt, envName, n, pct, signed, tone } from "../format.ts";
 import { go } from "../nav.ts";
 import { OrdersTable, Proposals } from "../orders.tsx";
-import { ActionButton, Button, Card, Meter, Page, Stat } from "../ui.tsx";
-import { StartLab, Trials, useLab } from "./laboratorio.tsx";
+import { Button, Card, Meter, Page, Stat } from "../ui.tsx";
+import { Resume, StartLab, Trials, until, useLab } from "./laboratorio.tsx";
 
 export function Panel() {
   const s = useAppState();
@@ -80,7 +80,7 @@ function Now({ lab, active }: { lab: LabState | undefined; active: number }) {
   const busy = b.state === "conectando" || b.state === "reconectando";
   const steps: [string, boolean][] = [["Conectar IQ Option", connected], ["Encender el laboratorio", Boolean(lab?.on)], ["Regla a prueba en DEMO", active > 0], ["Resultado con evidencia", Boolean(lab?.trials.some((t) => t.status === "con-evidencia"))]];
   const [title, text, action] = ((): [string, string, ReactNode] => {
-    if (s.robot.status === "emergencia") return ["Todo está detenido", "Usaste Parar todo. No se envía ninguna orden hasta que lo rearmes.", <ActionButton key="a" kind="primary" action={() => post("/api/robot/rearmar")}>Rearmar</ActionButton>];
+    if (s.robot.status === "emergencia") return ["Todo está detenido", "Usaste Parar todo. No se envía ninguna orden hasta que lo rearmes.", <Resume key="a" />];
     if (busy) return ["Conectando con IQ Option", b.message ?? "Tarda unos segundos.", null];
     if (!connected) return [b.state === "vencida" ? "Tu sesión de IQ Option venció" : "Conecta tu cuenta de IQ Option", "Se abre una ventana para que inicies sesión. BradTrade no ve tu contraseña.", <Button key="a" kind="primary" icon={<LogIn />} onClick={() => go("conector?cuenta=" + s.env)}>Conectar</Button>];
     if (s.env === "real") return [s.robot.status === "activo" ? "El robot trabaja en REAL" : "Estás en la cuenta REAL", "El laboratorio y las pruebas automáticas solo funcionan en DEMO.", <Button key="a" onClick={() => go("cuentas")}>Ver cuentas</Button>];
@@ -89,11 +89,13 @@ function Now({ lab, active }: { lab: LabState | undefined; active: number }) {
       return s.robot.status === "activo"
         ? ["El robot opera con tus estrategias", "Con el laboratorio, BradTrade busca y mide las reglas por ti. Al encenderlo se apagan las tuyas en DEMO.", <StartLab key="a" />]
         : ["Listo para empezar", "El laboratorio estudia los precios, prueba en DEMO lo que mejor midió y retira lo que pierde. Tú solo miras.", <StartLab key="a" />];
-    if (s.robot.status !== "activo") return ["El robot está en pausa", "El laboratorio sigue estudiando, pero no se abren operaciones.", <ActionButton key="a" kind="primary" icon={<Play />} action={() => post("/api/robot/iniciar")}>Reanudar</ActionButton>];
+    if (s.robot.status !== "activo") return ["El robot está en pausa", "El laboratorio sigue estudiando, pero no se abren operaciones.", <Resume key="a" />];
     const see = <Button key="a" onClick={() => go("laboratorio")}>Ver laboratorio</Button>;
     if (lab.working) return ["Estudiando el mercado", lab.working.text + (lab.working.total ? ": " + lab.working.done + " de " + lab.working.total : "") + "." + (active ? " Mientras tanto sigue operando en DEMO." : ""), see];
+    if (lab.activity.state === "detenido") return ["Hoy ya no opera", lab.activity.text, see];
+    if (active && lab.activity.state === "esperando") return ["Esperando a que abran los mercados", lab.activity.text + until(lab.activity), see];
     if (active) return ["Probando en DEMO", (active === 1 ? "Una regla opera" : active + " reglas operan") + " con montos pequeños. Pueden pasar horas sin señal: solo entra cuando se cumple la regla.", see];
-    return ["Buscando una regla que valga la pena", "Ninguna ha pasado el estudio, así que no opera. " + (lab.nextStudyAt ? "Vuelve a estudiar a las " + hm(lab.nextStudyAt) + "." : ""), see];
+    return ["Buscando una regla que valga la pena", "Ninguna ha pasado el examen, así que no opera. " + (lab.nextStudyAt ? "Vuelve a estudiar el " + dt(lab.nextStudyAt) + "." : ""), see];
   })();
   return (
     <section className="card now">

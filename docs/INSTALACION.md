@@ -34,33 +34,29 @@ npm install
 npm start
 ```
 
-La primera vez prepara la interfaz y puede tardar un poco. Después se abre el navegador.
+La primera vez prepara la interfaz y puede tardar un poco. Después se abre el navegador. Deja abierta la terminal mientras lo uses.
 
-En Windows, tras descargar la carpeta, basta con doble clic en `Iniciar-BradTrade.bat`.
+Para verlo antes sin cuenta, usa `npm run demo`: abre una demostración con datos inventados, en otro puerto y sin tocar los tuyos. Al cerrarla con Ctrl + C se borra.
 
 Para conectar tu cuenta y hacer la primera operación en DEMO, sigue el [manual de uso](MANUAL-DE-USO.md).
 
 ## Abrir y cerrar
 
-| | Windows | Terminal |
-| --- | --- | --- |
-| Abrir | `Iniciar-BradTrade.bat` | `npm start` |
-| Cerrar | `Detener-BradTrade.bat` | `npm run stop` o Ctrl + C |
+- **Abrir:** `npm start` dentro de la carpeta `BradTrade`.
+- **Cerrar:** `npm run stop`, o Ctrl + C en su terminal. Cerrar solo la pestaña no lo detiene.
 
-El robot trabaja mientras la ventana de la terminal esté abierta y el equipo encendido y sin suspender. Cerrar solo el navegador no lo detiene.
+El robot trabaja mientras la terminal esté abierta y el equipo encendido y sin suspender. Si se interrumpe más de 10 minutos, al volver te avisa desde cuándo y hasta cuándo.
 
 BradTrade usa el puerto 4870. Si está ocupado, toma el siguiente libre y no toca al otro programa.
 
 ## Actualizar
-
-Usa `Actualizar-BradTrade.bat` o:
 
 ```bash
 npm run update
 npm start
 ```
 
-Cierra BradTrade si está abierto, copia tus datos, descarga la última versión y la prepara. Tus datos viven fuera de esta carpeta. Si cambiaste el código y no lo guardaste en git, se detiene y te avisa.
+`npm run update` cierra BradTrade si está abierto, copia tus datos, descarga la última versión y la prepara. Tus datos viven fuera de esta carpeta. Si cambiaste el código y no lo guardaste en git, se detiene y te avisa.
 
 ## Opciones
 
@@ -99,9 +95,9 @@ npm start
 | Qué pasa | Qué hacer |
 | --- | --- |
 | `git clone` dice *Repository not found* | Si el repositorio es privado, entra en GitHub con una cuenta que tenga acceso |
-| PowerShell dice que la ejecución de scripts está deshabilitada | Usa `npm.cmd install` y `npm.cmd start`, o los archivos `.bat` |
+| PowerShell dice que la ejecución de scripts está deshabilitada | Usa `npm.cmd install` y `npm.cmd start`, o abre *Símbolo del sistema* |
 | Error de sintaxis o de `node:sqlite` al iniciar | Tu Node.js es anterior a 22.18. Actualízalo |
-| El navegador pide abrir BradTrade con Iniciar-BradTrade | Ábrelo otra vez con ese archivo o con `npm start`: cada navegador necesita la llave que entrega el inicio |
+| El navegador pide abrir BradTrade con `npm start` | Ábrelo otra vez así: cada navegador necesita la llave que entrega el inicio |
 | No se abre la ventana de inicio de sesión | Instala Chrome o Edge, indica su ruta en `BRADTRADE_BROWSER` o usa **Pegar sesión** |
 | La sesión de IQ Option venció | Vuelve a iniciar sesión en **Conector IQ Option** |
 | "No se pudo usar el llavero del sistema" | Activa el llavero o define `BRADTRADE_MASTER_KEY`. Guárdala bien: sin ella no se abren los datos cifrados |

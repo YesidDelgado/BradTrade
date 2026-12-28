@@ -46,6 +46,19 @@ test("una orden DEMO usa el saldo de práctica, se confirma, se cierra y no se r
   assert.deepEqual([p.body.metrics.trades, p.body.metrics.net], [1, 0.85]);
 });
 
+test("al abrir y al cerrar una operación llega un mensaje a Telegram", async (t) => {
+  const w = await world(t);
+  await w.call("PUT", "/api/canales/telegram", { enabled: true, kinds: ["operacion", "resultado"], public: { chatId: "42" }, secret: "123:abcdefghijklmnopqrstuvwx" });
+  const texts = () => w.fake.state.telegram.map((m) => String(m.text));
+  const r = await w.order();
+  assert.equal(r.body.status, "abierta", r.text);
+  await until(() => texts().length === 1, "mensaje de apertura");
+  assert.match(texts()[0], /^BradTrade · Operación ejecutada: compra de /);
+  w.fake.finish(Number(r.body.brokerId), true);
+  await until(() => texts().length === 2, "mensaje de cierre");
+  assert.match(texts()[1], /^BradTrade · Ganancia en .+: \+0[.,]85 USD\nDEMO/);
+});
+
 test("digital: lee el pago, confirma y cierra por el portafolio", async (t) => {
   const w = await world(t);
   const r = await w.order({ mode: "digital", minutes: 5, direction: "baja" });

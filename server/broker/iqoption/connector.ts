@@ -4,7 +4,7 @@
  */
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import type { BrokerState, BrokerStatus, Env, OptionKind } from "../../../shared/types.ts";
+import type { BrokerState, BrokerStatus, Env, MarketCost, OptionKind } from "../../../shared/types.ts";
 import { DURATIONS, expiryFor, lastsAsPlanned } from "../../../shared/options.ts";
 import type { Bus } from "../../bus.ts";
 import type { Config } from "../../config.ts";
@@ -59,6 +59,8 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
   const closedFns: ((c: OrderClosed) => void)[] = [];
   const payouts = new Map<number, { value: number; at: number }>();
   const payoutWaiters = new Map<number, (() => void)[]>();
+  /** Último precio de compra y de venta por instrumento. */
+  const touches = new Map<number, { ask: number; bid: number; live: boolean }>();
 
   const changed = () => bus.changed("estado");
   const event = (name: string, detail = "") => void db.run("INSERT INTO sessions(env,event,detail,at) VALUES(?,?,?,?)", env, name, detail.slice(0, 300), now());
@@ -261,6 +263,8 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
   function onEvent(m: Message) {
     if (m.name === "candle-generated" && isObj(m.msg)) {
       const c = parse.parseCandle(m.msg);
+      const touch = parse.parseTouch(m.msg);
+      if (touch) touches.set(Number(m.msg.active_id), touch);
       if (c) for (const f of quoteFns) f({ id: "iq:" + Number(m.msg.active_id), timeframe: Number(m.msg.size), candle: c.candle, at: c.at ?? Date.now() });
     } else if (m.name === "position-changed") {
       const p = parse.parsePosition(m.msg);
@@ -331,6 +335,35 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
     const list = (isObj(m) && Array.isArray(m.candles) ? m.candles : []).map(parse.parseCandle).filter((x) => x !== null);
     list.sort((a, b) => a.candle.t - b.candle.t);
     return { candles: list.map((x) => x.candle), at: list.at(-1)?.at ?? 0 };
+  }
+
+  /** Costos vigentes de instrumentos con margen, como fracción del precio. Solo lee. Lo que falte no aparece en la respuesta. */
+  async function costs(ids: string[]): Promise<Map<string, MarketCost & { live: boolean }>> {
+    const fees = new Map<number, parse.Fees>();
+    for (const k of ["forex", "crypto", "cfd"]) {
+      const name = "marginal-" + k + "-instruments.";
+      const [list, nightly] = await Promise.all([read<unknown>(name + "get-instruments-list", "1.0", {}, ["instruments-list"], 30_000), read<unknown>(name + "get-overnight-fee", "1.0", {}, ["overnight-fee"], 30_000)]).catch(() => [null, null]);
+      for (const [id, f] of parse.parseFees(list, nightly)) fees.set(id, f);
+    }
+    const wanted = ids.filter((id) => fees.has(activeOf(id)));
+    for (const id of wanted) touches.delete(activeOf(id));
+    try {
+      for (const id of wanted) {
+        self.watch(id, 60);
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      for (let i = 0; i < 40 && wanted.some((id) => !touches.has(activeOf(id))); i++) await new Promise((r) => setTimeout(r, 200));
+    } finally {
+      for (const id of wanted) self.unwatch(id, 60);
+    }
+    return new Map(
+      wanted.flatMap((id) => {
+        const f = fees.get(activeOf(id))!;
+        const t = touches.get(activeOf(id));
+        // El margen se cuenta al entrar y al salir: es la lectura más cara de las posibles.
+        return t ? [[id, { spread: (t.ask - t.bid + 2 * f.markup) / t.bid, open: f.open, nightLong: f.nightLong, nightShort: f.nightShort, live: t.live }] as const] : [];
+      }),
+    );
   }
 
   // ---------- órdenes ----------
@@ -458,6 +491,7 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
     }),
     instruments,
     candles,
+    costs,
     /** Pago vigente de una digital: se pide solo cuando hace falta. */
     digitalPayout: (id: string) => digitalPayout(activeOf(id)),
     watch(id: string, tf: number) {

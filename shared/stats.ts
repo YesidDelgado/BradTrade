@@ -14,6 +14,18 @@ export function wilson(wins: number, n: number): [number, number] | null {
   return [Math.max(0, mid - half), Math.min(1, mid + half)];
 }
 
+/**
+ * Fuerza (media frente a su error) que debe tener el mejor de varios intentos para que la suerte lo explique menos de 5 veces de cada 100.
+ * n: días o meses medidos; con pocos se exige más.
+ */
+export function strengthNeeded(attempts: number, n: number): number {
+  if (n < 3) return Infinity;
+  const s = Math.sqrt(-2 * Math.log(0.05 / Math.max(1, attempts)));
+  // Cola de la normal (Abramowitz y Stegun 26.2.23) y ajuste por muestra corta.
+  const z = s - (2.515517 + 0.802853 * s + 0.010328 * s * s) / (1 + 1.432788 * s + 0.189269 * s * s + 0.001308 * s ** 3);
+  return Math.ceil((z + (z ** 3 + z) / (4 * (n - 1))) * 100) / 100;
+}
+
 /** Acierto mínimo para no perder con este pago: riesgo / (riesgo + ganancia). */
 export const breakevenFor = (payout: number) => 1 / (1 + payout);
 

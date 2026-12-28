@@ -18,7 +18,10 @@ export function Button({ kind = "plain", busy, icon, children, className = "", d
 }
 
 /** Botón que ejecuta algo asíncrono, muestra que trabaja y avisa si falla. */
-export function ActionButton({ action, ...rest }: Omit<ButtonProps, "onClick" | "busy"> & { action: () => Promise<unknown> }) {
+/** Al terminar una acción la pantalla cambia y otro botón puede quedar bajo el puntero: un doble clic no debe pulsarlo. */
+let quietUntil = 0;
+/** urgent: responde siempre, aunque acabe de terminar otra acción. */
+export function ActionButton({ action, urgent, ...rest }: Omit<ButtonProps, "onClick" | "busy"> & { action: () => Promise<unknown>; urgent?: boolean }) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   return (
@@ -26,10 +29,14 @@ export function ActionButton({ action, ...rest }: Omit<ButtonProps, "onClick" | 
       {...rest}
       busy={busy}
       onClick={() => {
+        if (!urgent && Date.now() < quietUntil) return;
         setBusy(true);
         action()
           .catch((e: unknown) => toast(errText(e), "error"))
-          .finally(() => setBusy(false));
+          .finally(() => {
+            quietUntil = Date.now() + 700;
+            setBusy(false);
+          });
       }}
     />
   );

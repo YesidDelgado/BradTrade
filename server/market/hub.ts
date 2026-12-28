@@ -7,7 +7,8 @@ import { AppError, errorText } from "../errors.ts";
 
 const LIST_MS = 60_000;
 const CACHE = 1000;
-const KEEP = 20_000;
+/** El laboratorio mide con 60.000 velas por mercado. */
+const KEEP = 62_000;
 /** Más que un fin de semana sin velas guardadas: falta historial en medio. */
 const GAP_SEC = 2.2 * 86_400;
 const WATCH_MS = 90_000;

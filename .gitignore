@@ -21,6 +21,9 @@ client_secret*.json
 *.xls
 *.csv
 
+# Atajos personales de Windows
+*.bat
+
 # Sistema y registros
 *.log
 .DS_Store

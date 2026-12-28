@@ -24,7 +24,7 @@ export function Estrategias() {
   return (
     <Page
       title="Estrategias"
-      note="La misma regla sirve para la prueba histórica y para operar. Cada edición crea una versión; REAL solo usa la que tú autorices. Las iniciales son ejemplos: con sus valores de fábrica no han demostrado ganar."
+      note="La misma regla sirve para la prueba histórica y para operar. Cada edición crea una versión; REAL solo usa la que tú autorices. Ninguna ha demostrado ganar."
       actions={
         <Button kind="primary" icon={<Plus />} onClick={() => setEditing({ id: null, data: BLANK(), realVersion: null })}>
           Nueva estrategia
@@ -93,6 +93,7 @@ export function Estrategias() {
               })}
             </tbody>
           </table>
+          {r.data?.length === 0 && <p className="hint pad">{app.lab.on ? "No tienes estrategias. El laboratorio agregará aquí las que pasen su examen." : "No tienes estrategias. Crea una o enciende el laboratorio."}</p>}
         </div>
       </div>
       {editing && <Editor {...editing} onClose={() => setEditing(null)} />}

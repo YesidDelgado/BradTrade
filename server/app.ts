@@ -9,7 +9,7 @@ import { atr, fibonacci, levels, pivots } from "../shared/indicators.ts";
 import { candlePatterns, structure } from "../shared/patterns.ts";
 import { breakevenFor } from "../shared/stats.ts";
 import { KINDS } from "../shared/strategies.ts";
-import { OPTION_KINDS, type AgentConfig, type AiConfig, type AppState, type BacktestInput, type BacktestResult, type ChannelId, type Env, type NoticeKind, type RiskConfig, type Settings, type StrategyInput, type Timeframe } from "../shared/types.ts";
+import { OPTION_KINDS, type AgentConfig, type AiConfig, type AppState, type BacktestInput, type BacktestResult, type ChannelId, type Env, type LabState, type NoticeKind, type RiskConfig, type Settings, type StrategyInput, type Timeframe } from "../shared/types.ts";
 import { createAccount } from "./account.ts";
 import { AGENT_IDS, createAgents } from "./ai/agents.ts";
 import { createAi } from "./ai/providers.ts";
@@ -29,14 +29,18 @@ import { createHub } from "./market/hub.ts";
 import { createLab } from "./lab/lab.ts";
 import { createNews } from "./market/news.ts";
 import { CHANNELS, createNotices } from "./notices.ts";
+import { ordersCsv } from "./export.ts";
+import { createSurvey } from "./lab/survey.ts";
 import { performance } from "./performance.ts";
+import { createPulse } from "./pulse.ts";
+import { createSummary } from "./summary.ts";
+import { createTelegram } from "./telegram.ts";
 import { backtest, optimize } from "./quant/backtest.ts";
 import { createScanner } from "./quant/scanner.ts";
 import { createRobot } from "./robot.ts";
 import { createStrategies } from "./strategies.ts";
 import { createSealer, masterKeyFromKeyring } from "./vault.ts";
 
-const COOKIE = "bradtrade_llave";
 const DIST = path.join(import.meta.dirname, "..", "dist");
 const SOON_MS = 10 * 60_000;
 
@@ -75,7 +79,7 @@ const zAiConfig = z.object({ routing: z.enum(["automatico", "manual"]), primary:
 const zPrice = z.number().min(0).max(10_000).nullable();
 const zProvider = z.object({ key: z.string().max(500), fast: text(200).nullable(), strong: text(200).nullable(), url: text(300).nullable(), effort: zEffort, maxTokens: z.number().int().min(200).max(64_000), priceIn: zPrice, priceOut: zPrice }).partial();
 const zAgent = z.object({ enabled: z.boolean(), provider: text(40).nullable(), model: text(200).nullable(), effort: zEffort, priority: z.number().int().min(1).max(10), everyMinutes: z.number().int().min(0).max(1440), tools: z.array(z.enum(["escaner", "instrumento", "noticias", "calendario", "estrategias", "pruebas", "riesgo", "operaciones", "rendimiento", "proponer"])) }) satisfies z.ZodType<AgentConfig>;
-const NOTICE_KINDS = ["mercado", "oportunidad", "senal", "operacion", "resultado", "riesgo", "conexion", "sesion", "error", "ia", "sistema"] as const satisfies NoticeKind[];
+const NOTICE_KINDS = ["mercado", "oportunidad", "senal", "operacion", "resultado", "riesgo", "conexion", "sesion", "error", "ia", "resumen", "sistema"] as const satisfies NoticeKind[];
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value ?? {});
@@ -84,9 +88,11 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export type AppOptions = { masterKey?: Buffer; loginArgs?: string[]; retryMs?: number; /** Las pruebas llevan el ciclo a mano. */ manual?: boolean; labCandles?: number; onOpen?(): void; onShutdown?(): void };
+export type AppOptions = { masterKey?: Buffer; loginArgs?: string[]; retryMs?: number; /** Las pruebas llevan el ciclo a mano. */ manual?: boolean; labCandles?: number; surveyCandles?: number; /** Demostración con datos ficticios. */ showcase?: boolean; onOpen?(): void; onShutdown?(): void };
 
 export async function createApp(config: Config, options: AppOptions = {}) {
+  // Las cookies no distinguen puertos: con el mismo nombre, abrir la demostración sacaría a la persona de su BradTrade.
+  const COOKIE = options.showcase ? "bradtrade_demostracion" : "bradtrade_llave";
   const db = openDb(config.dataDir);
   const sealer = createSealer(options.masterKey ?? masterKeyFromKeyring(db.hasSealedData()));
   const secrets = createSecrets(db, sealer);
@@ -105,8 +111,12 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   const backup = createBackup(config.dataDir, db);
   const agents = createAgents({ db, bus, ai, hub, scanner, news, strategies, risk, account, notices, engine: () => engine, robot: () => robot, performance: (env) => performance(db, engine, env) });
   const robot = createRobot({ db, bus, notices, hub, risk, account, strategies, engine: () => engine, maxInstruments: () => db.settings().scanMax, labOn: () => lab.on(), veto: agents.veto, vetoOn: () => db.settings().aiVeto && ai.summary().ready > 0 });
-  const lab = createLab({ db, bus, hub, ai, account, strategies, notices, broker: brokers.demo, robot: () => robot, candles: options.labCandles });
+  const lab = createLab({ db, bus, hub, ai, account, strategies, notices, risk, broker: brokers.demo, robot: () => robot, candles: options.labCandles });
   const engine = createEngine({ db, bus, notices, hub, risk, news, account, brokers, mode: robot.mode });
+  const survey = createSurvey({ db, bus, hub, notices, broker: brokers.demo, on: () => lab.on() && account.env() === "demo", candles: options.surveyCandles });
+  const pulse = createPulse({ db, notices, busy: () => robot.state(account.env()).status === "activo" });
+  const summary = createSummary({ db, notices, lab, pulse, brokers });
+  const telegram = createTelegram({ db, secrets, notices, endpoints: config.endpoints, status: () => statusText(), summary: () => summary.build(), stopped: () => engine.emergency(), stop: () => robot.kill() });
   if (robot.wasEmergency()) engine.setEmergency(true); // sobrevive a un reinicio hasta que la persona rearme
 
   for (const b of Object.values(brokers)) b.onConnected(() => {
@@ -141,12 +151,27 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     }
   }
 
+  /** Lo mismo que se ve en Inicio, en pocas líneas. */
+  function statusText(): string {
+    const env = account.env();
+    const st = brokers[env].status();
+    const u = risk.usage(env);
+    const c = engine.counts(env);
+    const money = (v: number) => v.toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return [
+      "Cuenta " + env.toUpperCase() + ": " + (st.balance === null ? "saldo sin leer" : money(st.balance) + " " + (st.currency ?? "")) + ". IQ Option: " + (st.state === "conectado" ? "conectado" : "sin conexión") + ".",
+      "Hoy: " + u.trades + (u.trades === 1 ? " operación" : " operaciones") + ", " + (u.pnl > 0 ? "+" : "") + money(u.pnl) + ". Abiertas: " + c.openOrders + "." + (c.uncertain ? " Sin confirmar: " + c.uncertain + "." : ""),
+      "Robot: " + { detenido: "detenido", activo: "activo", pausado: "en pausa", emergencia: "parado por emergencia" }[robot.state(env).status] + "." + (lab.on() && env === "demo" ? " " + lab.state().activity.text : ""),
+    ].join("\n");
+  }
+
   // ---------- ciclo de fondo ----------
   let closed = false;
   let beats = 0;
   const beat = () => {
     if (closed) return;
     try {
+      pulse.tick();
       robot.tick();
       if (beats % 3 === 0) void engine.sweep();
       if (beats % 5 === 0) {
@@ -154,11 +179,13 @@ export async function createApp(config: Config, options: AppOptions = {}) {
         scanner.tick();
         agents.tick();
         lab.tick();
+        if (!lab.busy()) survey.tick();
       }
       if (beats % 20 === 0) {
         news.tick();
         marketAlerts();
         backup.daily();
+        summary.tick();
       }
       if (beats % 3600 === 3599) hub.prune();
     } catch (e) {
@@ -171,6 +198,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     if (!options.manual) {
       timer = setInterval(beat, 1000);
       beat();
+      telegram.run();
     }
     return Promise.all([brokers.demo.connect(), brokers.real.connect()]);
   }
@@ -207,7 +235,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
       if (!same(given, controlToken)) return reply.code(401).send({ error: "Llave de control no válida." });
       return;
     }
-    if (!cookieOk(req)) return reply.code(401).send({ error: "Abre BradTrade con Iniciar-BradTrade o npm start.", code: "llave" });
+    if (!cookieOk(req)) return reply.code(401).send({ error: "Abre BradTrade con npm start.", code: "llave" });
     if (req.method !== "GET") {
       const origin = req.headers.origin;
       if (req.headers["x-bradtrade"] !== "1" || (origin && origin !== "http://" + host && origin !== config.devOrigin)) return reply.code(403).send({ error: "Origen no permitido." });
@@ -227,7 +255,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     const env = account.env();
     const list = hub.instruments();
     return {
-      version: VERSION, env, realArmed: account.armed(), realBlockers: account.blockers(), robot: robot.state(env), brokers: { demo: brokers.demo.status(), real: brokers.real.status() }, verified: account.verified(), settings: db.settings(),
+      version: VERSION, showcase: options.showcase === true, env, realArmed: account.armed(), realBlockers: account.blockers(), robot: robot.state(env), brokers: { demo: brokers.demo.status(), real: brokers.real.status() }, verified: account.verified(), settings: db.settings(),
       risk: risk.config(env), usage: risk.usage(env), ai: ai.summary(),
       data: { source: hub.source(), instruments: list.length, open: list.filter((i) => i.open).length, scanned: scanner.rows().filter((r) => r.at).length, lastScanAt: scanner.lastAt(), message: hub.message() },
       lab: lab.summary(),
@@ -365,6 +393,11 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     account.assertCanSend(b.env, b.mode);
     return engine.submit({ key: "manual|" + b.key, env: b.env, origin: "persona", instrumentId: b.instrumentId, mode: b.mode, direction: b.direction, durationSec: b.minutes * 60, amount: b.amount, reason: "Operación manual", validUntil: Date.now() + 15_000 }, false);
   });
+  app.get("/api/ordenes/exportar", async (req, reply) => {
+    const { env } = parse(z.object({ env: zEnv }), req.query);
+    const name = "bradtrade-operaciones-" + env + "-" + new Date().toLocaleDateString("sv-SE") + ".csv";
+    return reply.type("text/csv; charset=utf-8").header("content-disposition", 'attachment; filename="' + name + '"').send(ordersCsv(engine.list(env, 1_000_000)));
+  });
   app.get("/api/ordenes/duraciones", async () => DURATIONS);
   app.post<{ Params: { id: string } }>("/api/ordenes/:id/aprobar", async (req) => engine.approve(parse(zId, req.params.id)));
   app.post<{ Params: { id: string } }>("/api/ordenes/:id/rechazar", async (req) => engine.reject(parse(zId, req.params.id)));
@@ -383,7 +416,8 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   app.get("/api/rendimiento", async (req) => performance(db, engine, parse(z.object({ env: zEnv }), req.query).env));
 
   // ---------- laboratorio ----------
-  app.get("/api/laboratorio", async () => lab.state());
+  const labState = (): LabState => ({ ...lab.state(), markets: survey.state() });
+  app.get("/api/laboratorio", async () => labState());
   app.post("/api/laboratorio/encender", async () => lab.start());
   app.post("/api/laboratorio/apagar", async () => {
     lab.stop();
@@ -395,7 +429,11 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   });
   app.put("/api/laboratorio", async (req) => {
     lab.configure(parse(z.object({ aiPerDay: z.number().int().min(0).max(100) }), req.body).aiPerDay);
-    return lab.state();
+    return labState();
+  });
+  app.post("/api/laboratorio/mercados", async () => {
+    survey.studyNow();
+    return { ok: true };
   });
   // ---------- estrategias y pruebas ----------
   app.get("/api/estrategias", async () => strategies.list());
@@ -489,7 +527,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   const zChannel = z.enum(Object.keys(CHANNELS) as [ChannelId, ...ChannelId[]]);
   app.get("/api/canales", async () => notices.channels());
   app.put<{ Params: { id: string } }>("/api/canales/:id", async (req) => {
-    notices.saveChannel(parse(zChannel, req.params.id), parse(z.object({ enabled: z.boolean(), kinds: z.array(z.enum(NOTICE_KINDS)), public: z.record(z.string(), text(200)), secret: text(600).optional() }), req.body));
+    notices.saveChannel(parse(zChannel, req.params.id), parse(z.object({ enabled: z.boolean(), kinds: z.array(z.enum(NOTICE_KINDS)), public: z.record(z.string(), text(200)), secret: text(600).optional(), commands: z.boolean().optional() }), req.body));
     return notices.channels();
   });
   app.delete<{ Params: { id: string } }>("/api/canales/:id", async (req) => {
@@ -498,6 +536,15 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   });
   app.post<{ Params: { id: string } }>("/api/canales/:id/probar", async (req) => {
     await notices.test(parse(zChannel, req.params.id));
+    return { ok: true };
+  });
+  app.get("/api/resumen", async () => summary.config());
+  app.put("/api/resumen", async (req) => {
+    summary.save(parse(z.object({ on: z.boolean(), at: zTime }), req.body));
+    return summary.config();
+  });
+  app.post("/api/resumen/enviar", async () => {
+    summary.sendNow();
     return { ok: true };
   });
   app.get("/api/auditoria", async () => db.auditList(500));
@@ -532,12 +579,14 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   }
 
   return {
-    app, db, bus, brokers, hub, scanner, engine, robot, lab, risk, account, strategies, ai, agents, news, notices, backup, key, controlToken, run,
+    app, db, bus, brokers, hub, scanner, engine, cookie: COOKIE, robot, lab, survey, pulse, summary, telegram, risk, account, strategies, ai, agents, news, notices, backup, key, controlToken, run,
     async close() {
       closed = true;
       clearInterval(timer);
       hub.close();
-      await Promise.all([robot.idle(), scanner.idle(), news.idle(), agents.close(), lab.close(), engine.idle()]);
+      notices.close();
+      pulse.close();
+      await Promise.all([telegram.close(), survey.close(), robot.idle(), scanner.idle(), news.idle(), agents.close(), lab.close(), engine.idle()]);
       await Promise.all([brokers.demo.close(), brokers.real.close(), publicFeed.close()]);
       for (const r of live) r.raw.end();
       await app.close();

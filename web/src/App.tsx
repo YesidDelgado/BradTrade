@@ -16,7 +16,7 @@ import { Escaner } from "./pages/escaner.tsx";
 import { Estrategias } from "./pages/estrategias.tsx";
 import { Historial } from "./pages/historial.tsx";
 import { Ia } from "./pages/ia.tsx";
-import { Laboratorio } from "./pages/laboratorio.tsx";
+import { Laboratorio, Resume } from "./pages/laboratorio.tsx";
 import { Motor } from "./pages/motor.tsx";
 import { Noticias } from "./pages/noticias.tsx";
 import { Panel } from "./pages/panel.tsx";
@@ -121,20 +121,16 @@ export function App() {
             </ActionButton>
           ) : null}
           <Button kind="ghost" icon={<Bell />} aria-label={"Avisos sin leer: " + s.counts.unread} onClick={() => go("avisos")} />
-          {s.robot.status === "emergencia" ? (
-            <ActionButton kind="danger" action={() => post("/api/robot/rearmar")}>
-              Rearmar
-            </ActionButton>
-          ) : (
-            <ActionButton kind="danger" icon={<Octagon />} title="Corta en el acto toda orden nueva" action={() => post("/api/robot/emergencia")}>
-              Parar todo
-            </ActionButton>
-          )}
+          {/* Rearmar va en el aviso y no aquí: en el mismo sitio, un doble clic volvía a parar todo. */}
+          <ActionButton kind="danger" urgent icon={<Octagon />} disabled={s.robot.status === "emergencia"} title="Corta en el acto toda orden nueva" action={() => post("/api/robot/emergencia")}>
+            {s.robot.status === "emergencia" ? "Todo parado" : "Parar todo"}
+          </ActionButton>
         </header>
         <main>
+          {s.showcase && <Banner tone="warn">Demostración: precios, saldo y operaciones son inventados y se borran al cerrar. No dicen nada de lo que ganarías.</Banner>}
           {!line && <Banner tone="bad">Se perdió el contacto con BradTrade. Lo que ves puede estar desactualizado.</Banner>}
           {s.robot.status === "emergencia" && (
-            <Banner tone="bad">
+            <Banner tone="bad" action={<Resume />}>
               Parada de emergencia activa: no se envía ninguna orden. {s.counts.openOrders ? "Las " + s.counts.openOrders + " operaciones ya aceptadas por IQ Option no se pueden cancelar; se vigilan hasta su cierre." : ""}
             </Banner>
           )}

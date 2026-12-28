@@ -81,6 +81,34 @@ export function parseMarginal(kind: "forex" | "crypto" | "cfd", msg: unknown, at
   });
 }
 
+/** Lo que cobra un instrumento con margen. markup va en unidades de precio; los cargos por noche son anuales y solo se cuentan si cuestan. */
+export type Fees = { markup: number; open: number; nightLong: number; nightShort: number };
+export function parseFees(list: unknown, nightly: unknown): Map<number, Fees> {
+  const items = (v: unknown) => (isObj(v) && Array.isArray(v.items) ? v.items.filter(isObj) : []);
+  const nights = new Map(items(nightly).map((x) => [n(x.active_id), [n(x.yearly_fee_long), n(x.yearly_fee_short)] as const]));
+  const out = new Map<number, Fees>();
+  for (const x of items(list)) {
+    const id = n(x.active_id);
+    const night = nights.get(id);
+    const c = isObj(x.commission) ? x.commission : {};
+    const open = n(c.open_percent);
+    // Un cobro que no se sabe leer no se da por cero: ese mercado queda fuera.
+    if (id === null || !night || night[0] === null || night[1] === null || open === null || n(c.open_fixed) !== 0 || !Array.isArray(x.markups)) continue;
+    const marks = x.markups.map((m) => (isObj(m) && m.policy === "RELATIVE_PIPS" ? n(m.value) : null));
+    if (marks.some((m) => m === null || m < 0)) continue;
+    const markup = Math.max(0, ...(marks as number[]));
+    if (markup < (out.get(id)?.markup ?? 0)) continue; // varias filas del mismo: vale la más cara
+    out.set(id, { markup, open: open / 100, nightLong: Math.max(0, -night[0]), nightShort: Math.max(0, -night[1]) });
+  }
+  return out;
+}
+/** Precio de compra y de venta que trae cada cotización. live: el mercado está abierto. */
+export function parseTouch(raw: unknown): { ask: number; bid: number; live: boolean } | null {
+  const ask = isObj(raw) ? n(raw.ask) : null;
+  const bid = isObj(raw) ? n(raw.bid) : null;
+  return ask !== null && bid !== null && bid > 0 && ask >= bid ? { ask, bid, live: isObj(raw) && raw.phase === "T" } : null;
+}
+
 export function merge(found: Found[], at: number): FeedInstrument[] {
   const map = new Map<number, FeedInstrument>();
   for (const f of found) {

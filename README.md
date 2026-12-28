@@ -30,7 +30,7 @@
 > **Puedes perder todo lo que inviertas.** BradTrade no da asesoría financiera ni garantiza ganancias. No es un producto de IQ Option.
 
 > [!IMPORTANT]
-> **Ninguna estrategia ha demostrado ganar.** Se midieron 1.452 reglas con casi 10 meses de precios de IQ Option y ninguna superó lo que explica el azar. La conexión y las órdenes ya se comprobaron en DEMO; en REAL no se ha enviado ninguna. El detalle está en [Avance y pendientes](docs/AVANCE.md).
+> **Ninguna estrategia ha demostrado ganar.** Se midieron 5.184 variantes de reglas con casi 10 meses de precios de IQ Option y ninguna superó lo que explica el azar. Tampoco ninguna de 5.525 combinaciones en forex, cripto, acciones, índices y materias primas, con años de precios y sus costos. La conexión y las órdenes ya se comprobaron en DEMO; en REAL no se ha enviado ninguna. El detalle está en [Avance y pendientes](docs/AVANCE.md).
 
 ## Instalar
 
@@ -43,7 +43,9 @@ npm install
 npm start
 ```
 
-El navegador se abre solo. En Windows también puedes hacer doble clic en `Iniciar-BradTrade.bat`, que instala lo necesario la primera vez.
+El navegador se abre solo.
+
+¿Quieres verlo antes de conectar una cuenta? `npm run demo` lo abre con datos inventados, que se borran al cerrar.
 
 La guía completa, con los problemas comunes, está en [docs/INSTALACION.md](docs/INSTALACION.md).
 
@@ -60,10 +62,10 @@ La guía completa, con los problemas comunes, está en [docs/INSTALACION.md](doc
 | Grupo | Sección | Para qué |
 | --- | --- | --- |
 | Principal | Inicio | Qué está pasando, el paso que sigue, saldo y límites del día |
-| | Laboratorio | Busca reglas, las prueba en DEMO y retira las que fallan |
-| | Operaciones y Resultados | Cada orden con su motivo, y el resultado por estrategia, instrumento y hora |
+| | Laboratorio | Busca reglas, las prueba en DEMO y retira las que fallan. También estudia otros mercados, sin operar |
+| | Operaciones y Resultados | Cada orden con su motivo, exportable a Excel, y el resultado por estrategia, instrumento y hora |
 | | Límites de riesgo | Monto, pérdidas máximas, horarios e instrumentos permitidos |
-| | Avisos | En la aplicación, Telegram, Google Chat y correo |
+| | Avisos | En la aplicación, Telegram, Google Chat y correo, con un resumen diario |
 | A mano | Terminal | Hasta 4 gráficos con indicadores y operación manual |
 | | Escáner | Compara los mercados abiertos por condiciones técnicas |
 | | Robot | Opera tus estrategias en modo manual, asistido, semiautónomo o autónomo |
@@ -85,20 +87,21 @@ La guía completa, con los problemas comunes, está en [docs/INSTALACION.md](doc
 - **Toda orden pasa por las reglas de riesgo.** Si falta un dato, no se envía.
 - **Nada se repite a ciegas.** Una orden sin respuesta queda sin confirmar y frena las siguientes.
 - **Sin martingala.** El monto nunca sube por haber perdido.
-- **Parar todo** corta las órdenes nuevas y sigue activo aunque reinicies.
+- **Parar todo** corta las órdenes nuevas y sigue activo aunque reinicies. También desde Telegram, con `/parar`.
 
-Forex, cripto y CFD con margen son solo para análisis: BradTrade no envía esas órdenes.
+Forex, cripto, acciones y CFD con margen son solo para análisis: BradTrade no envía esas órdenes.
 
 ## Comandos
 
-| Comando | Qué hace | En Windows |
-| --- | --- | --- |
-| `npm start` | Abre BradTrade. Si ya estaba abierto, muestra su ventana | `Iniciar-BradTrade.bat` |
-| `npm run stop` | Lo cierra | `Detener-BradTrade.bat` |
-| `npm run update` | Copia tus datos y descarga la última versión | `Actualizar-BradTrade.bat` |
-| `npm run dev` | Modo desarrollo | |
-| `npm run check` | Busca claves, revisa tipos, ejecuta las pruebas y compila | |
-| `npm run scan` | Busca claves y archivos personales antes de subir a git | |
+| Comando | Qué hace |
+| --- | --- |
+| `npm start` | Abre BradTrade. Si ya estaba abierto, muestra su ventana |
+| `npm run stop` | Lo cierra |
+| `npm run demo` | Lo abre con datos inventados, que se borran al cerrar |
+| `npm run update` | Copia tus datos y descarga la última versión |
+| `npm run dev` | Modo desarrollo |
+| `npm run check` | Busca claves, revisa tipos, ejecuta las pruebas y compila |
+| `npm run scan` | Busca claves y archivos personales antes de subir a git |
 
 ## Carpetas
 

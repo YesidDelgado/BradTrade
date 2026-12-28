@@ -30,10 +30,17 @@ flowchart LR
 `server/lab/` busca reglas y las prueba. No envía órdenes: activa estrategias en DEMO y el robot las opera con las mismas reglas de riesgo.
 
 - `study.ts`: cálculo puro. Genera las reglas con una semilla y las mide en tres tramos: 50 % para elegir, 25 % para comprobar y 25 % final. Una operación que cruza de un tramo a otro no cuenta.
-- `worker.ts`: hace el estudio en otro hilo, para que el robot y la interfaz no esperen.
+- `worker.ts`: hace el estudio en otro hilo, para que el robot y la interfaz no esperen. También vuelve a medir las reglas que ya están a prueba.
 - `lab.ts`: el ciclo, las pruebas en DEMO, el retiro y el diario.
+- `markets.ts`, `markets-worker.ts` y `survey.ts`: lo mismo para otros mercados, restando margen, comisión y cargo por noche. Mide por grupos y en bloques de 30 días, y descuenta la tendencia del propio mercado. No activa nada.
 
-La suerte se mide por día y no por operación, porque las señales del mismo día en varios pares se parecen.
+La suerte se mide por día y no por operación, porque las señales del mismo día en varios pares se parecen. Lo exigido (`strengthNeeded` en `shared/stats.ts`) sube con el número de reglas distintas que ya presentaron el examen: así la mejor de muchas no pasa solo por ser la mejor.
+
+## Avisos y Telegram
+
+- `pulse.ts` guarda un latido. Un salto entre dos latidos es una interrupción.
+- `summary.ts` arma el resumen con lo que hay en la base. No usa IA.
+- `telegram.ts` lee los mensajes del bot preguntando a Telegram, sin abrir ningún puerto. Solo puede consultar y llamar a `robot.kill()`.
 
 ## Vida de una orden
 

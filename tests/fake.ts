@@ -1,4 +1,4 @@
-/** Servicios ficticios para las pruebas: IQ Option, datos públicos, noticias, IA y Telegram. Nunca se usan fuera de aquí. */
+/** Servicios ficticios: IQ Option, datos públicos, noticias, IA y Telegram. Solo para las pruebas y la demostración (npm run demo). */
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -78,10 +78,26 @@ export async function startFake() {
     /** Más pares abiertos, por número y símbolo. */
     more: {} as Record<number, string>,
     asked: [] as string[],
+    /** Precio de cada instrumento, para la demostración. Con esto las cotizaciones llegan cada medio segundo. */
+    price: null as ((active: number, t: number, size: number) => Candle) | null,
+    /** Instrumentos con margen y sus costos. */
+    margin: [] as { id: number; name: string; kind: "forex" | "crypto" | "cfd"; markup: number; yearly: number; spread: number }[],
+    /** Mensajes que la persona escribe al bot, y con qué responde getUpdates. */
+    updates: [] as Msg[],
+    updatesStatus: 200,
   };
   const now = () => Date.now() + s.offset;
   const flat = (t: number): Candle => (t === s.breakout ? { t, o: 1.1, c: 1.102, h: 1.1021, l: 1.0999, v: 900 } : { t, o: 1.1, c: (t / 60) % 2 ? 1.1001 : 1.0999, h: 1.1005, l: 1.0995, v: 100 });
   let nextId = 5000;
+  const candle = (active: number, t: number, size: number) => (s.price ? s.price(active, t, size) : s.waves ? wave(t, size) : flat(t));
+  const tick = (active: number, size: number): Msg => {
+    const t = Math.floor(now() / 1000 / size) * size;
+    const x = s.price ? s.price(active, t, size) : flat(t);
+    const spread = s.margin.find((m) => m.id === active)?.spread;
+    return { name: "candle-generated", msg: { active_id: active, size, from: x.t, open: x.o, close: x.c, min: x.l, max: x.h, volume: x.v, at: now() * 1e6, ...(spread === undefined ? {} : { bid: x.c, ask: x.c * (1 + spread), phase: "T" }) } };
+  };
+  /** Precio de este instante. */
+  const quote = (active: number) => (s.price ? s.price(active, Math.floor(now() / 1000), 1).c : 1.1);
   const move = (id: number, by: number) => {
     const b = Array.isArray(s.balances) ? (s.balances as Msg[]).find((x) => x.id === id) : undefined;
     if (b) b.amount = Math.round((b.amount + by) * 100) / 100;
@@ -89,6 +105,16 @@ export async function startFake() {
 
   function reply(c: { send(m: Msg): void; socket: Socket }, id: string, m: Msg) {
     const b = m.body ?? {};
+    const ask = /^marginal-(forex|crypto|cfd)-instruments\.get-(underlying-list|instruments-list|overnight-fee)$/.exec(m.name);
+    if (ask && (s.margin.length || ask[2] !== "underlying-list")) {
+      const list = s.margin.filter((x) => x.kind === ask[1]);
+      const day: [number, number] = [now() / 1000 - 86_400, now() / 1000 + 86_400];
+      s.asked.push(m.name);
+      return c.send({
+        name: ask[2], request_id: id, status: 0,
+        msg: { items: list.map((x) => ask[2] === "underlying-list" ? { active_id: x.id, name: x.name, schedule: [{ open: day[0], close: day[1] }] } : ask[2] === "overnight-fee" ? { active_id: x.id, yearly_fee_long: String(-x.yearly), yearly_fee_short: String(-x.yearly) } : { active_id: x.id, markups: [{ leverage: 50, policy: "RELATIVE_PIPS", value: String(x.markup) }], commission: { open_fixed: "0", open_percent: "0" } }) },
+      });
+    }
     const send = (name: string, msg: unknown, status = 0) => c.send({ name, request_id: id, msg, status });
     const span: [number, number] = [now() / 1000 - 86_400, now() / 1000 + 86_400];
     const active = (name: string, on = true) => ({ name: "front." + name, enabled: on, is_suspended: false, option: { profit: { commission: 15 } }, minimal_bet: 1, maximal_bet: 20_000, schedule: [span] });
@@ -111,7 +137,7 @@ export async function startFake() {
       case "get-candles": {
         if (s.candlesBroken) return send("candles", { candles: [{ from: "x" }, null, { from: 1, open: -1 }] });
         const last = Math.floor(b.to / b.size) * b.size;
-        const list = Array.from({ length: b.count }, (_, i) => (s.waves ? wave(last - (b.count - 1 - i) * b.size, b.size) : flat(last - (b.count - 1 - i) * b.size)));
+        const list = Array.from({ length: b.count }, (_, i) => candle(Number(b.active_id), last - (b.count - 1 - i) * b.size, b.size));
         return send("candles", { candles: list.map((x) => ({ from: x.t, to: x.t + b.size, open: x.o, close: x.c, min: x.l, max: x.h, volume: x.v, at: now() * 1e6 })) });
       }
       case "binary-options.open-option":
@@ -121,13 +147,14 @@ export async function startFake() {
         s.order = "ok";
         s.orders.push({ ...b, digital });
         const oid = ++nextId;
-        const row = digital ? { id: oid, digital, amount: Number(b.amount), balance: b.user_balance_id } : { id: oid, digital, active_id: b.active_id, dir: b.direction, amount: b.price, created: now() / 1000, balance: b.user_balance_id };
+        const open = quote(Number(b.active_id ?? b.asset_id));
+        const row = digital ? { id: oid, digital, open, amount: Number(b.amount), balance: b.user_balance_id } : { id: oid, digital, open, active_id: b.active_id, dir: b.direction, amount: b.price, created: now() / 1000, balance: b.user_balance_id };
         if (mode === "ok" || mode === "corta-y-ejecuta" || mode === "sin-numero") s.open.push(row), move(b.user_balance_id, -row.amount);
         if (mode.startsWith("corta")) return void c.socket.destroy();
         if (mode === "calla") return;
         if (mode === "rechaza") return send(digital ? "digital-option-placed" : "option", { message: "Active is suspended" }, 4103);
         if (mode === "sin-numero") return send(digital ? "digital-option-placed" : "option", { algo: true });
-        return send(digital ? "digital-option-placed" : "option", digital ? { id: oid } : { id: oid, exp: b.expired, value: 1.1 });
+        return send(digital ? "digital-option-placed" : "option", digital ? { id: oid } : { id: oid, exp: b.expired, value: open });
       }
       case "get-options":
         return send("options", { open_options: s.open.filter((x) => !x.digital && x.balance === b.user_balance_id).map((x) => ({ ...x, amount: x.amount * 1e6, sum: x.amount })), closed_options: s.closed.filter((x) => !x.digital) });
@@ -156,7 +183,9 @@ export async function startFake() {
         return json(Array.from({ length: n }, (_, i) => wave(last - (n - 1 - i) * size, size)).map((c) => [c.t * 1000, String(c.o), String(c.h), String(c.l), String(c.c), String(c.v)]));
       }
       if (url.pathname.startsWith("/bot")) {
-        s.telegram.push({ path: url.pathname, ...JSON.parse(body) });
+        const b = JSON.parse(body) as Msg;
+        if (url.pathname.endsWith("/getUpdates")) return json(s.updatesStatus === 200 ? { ok: true, result: s.updates.filter((u) => u.update_id >= b.offset) } : { ok: false }, s.updatesStatus);
+        s.telegram.push({ path: url.pathname, ...b });
         return json({ ok: true });
       }
       if (url.pathname === "/v1/models") return json({ data: [{ id: "agil" }, { id: "potente" }] });
@@ -183,7 +212,11 @@ export async function startFake() {
     if (req.url !== "/iq") return read(socket, () => undefined);
     clients.add(c);
     socket.on("close", () => clients.delete(c));
-    const sync = () => c.send({ name: "timeSync", msg: now() });
+    const watched = new Map<string, () => Msg>();
+    const sync = () => {
+      c.send({ name: "timeSync", msg: now() });
+      if (s.price) for (const f of watched.values()) c.send(f());
+    };
     sync();
     const timer = setInterval(sync, 500);
     timer.unref();
@@ -199,9 +232,12 @@ export async function startFake() {
         const f = m.msg.params.routingFilters;
         if (m.msg.name === "price-splitter.client-price-generated") c.send({ name: "client-price-generated", msg: { asset_id: f.asset_id, prices: [{ strike: "SPT", call: { ask: 54 } }] } });
         if (m.msg.name === "candle-generated") {
-          const x = flat(Math.floor(now() / 1000 / f.size) * f.size);
-          c.send({ name: "candle-generated", msg: { active_id: Number(f.active_id), size: f.size, from: x.t, open: x.o, close: x.c, min: x.l, max: x.h, volume: x.v, at: now() * 1e6 } });
+          c.send(tick(Number(f.active_id), f.size));
+          watched.set(f.active_id + "/" + f.size, () => tick(Number(f.active_id), f.size));
         }
+      } else if (m.name === "unsubscribeMessage") {
+        const f = m.msg?.params?.routingFilters;
+        if (f) watched.delete(f.active_id + "/" + f.size);
       }
     });
   });
@@ -215,19 +251,20 @@ export async function startFake() {
     /** Corta todas las conexiones, como una caída de red. */
     drop: () => clients.forEach((c) => c.socket.destroy()),
     clients: () => clients.size,
+    quote,
     /** Cierra una operación y avisa, como hace IQ Option. */
-    finish(id: number, win: boolean, tell = true) {
+    finish(id: number, win: boolean, tell = true, close = win ? 1.2 : 1) {
       const i = s.open.findIndex((x) => x.id === id);
       const [o] = s.open.splice(i, 1);
       if (win) move(o.balance, o.amount * 1.85);
       if (o.digital) {
-        const position = { status: "closed", instrument_type: "digital-option", invest: o.amount, close_profit: win ? o.amount * 1.85 : 0, open_quote: 1.1, close_quote: 1.2, raw_event: { order_ids: [id] } };
+        const position = { status: "closed", instrument_type: "digital-option", invest: o.amount, close_profit: win ? o.amount * 1.85 : 0, open_quote: o.open, close_quote: close, raw_event: { order_ids: [id] } };
         s.closed.push({ ...o, position });
         if (tell) clients.forEach((c) => c.send({ name: "position-changed", msg: position }));
       } else {
-        const row = { ...o, win: win ? "win" : "loose", win_amount: win ? o.amount * 1.85 : 0, exp_value: win ? 1_200_000 : 1_000_000 };
+        const row = { ...o, win: win ? "win" : "loose", win_amount: win ? o.amount * 1.85 : 0, exp_value: Math.round(close * 1e6) };
         s.closed.push(row);
-        if (tell) clients.forEach((c) => c.send({ name: "socket-option-closed", msg: { ...row, amount: o.amount * 1e6, sum: String(o.amount), win_amount: String(row.win_amount), value: "1.1" } }));
+        if (tell) clients.forEach((c) => c.send({ name: "socket-option-closed", msg: { ...row, amount: o.amount * 1e6, sum: String(o.amount), win_amount: String(row.win_amount), value: String(o.open) } }));
       }
     },
     close: () =>
@@ -261,7 +298,7 @@ export async function world(t: TestContext, o: { fake?: Fake; dir?: string; conn
   t.after(async () => {
     await close();
     if (!o.fake) await fake.close();
-    if (!o.dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (!o.dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   const call = async <T = any>(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<{ status: number; body: T; text: string }> => {
     const r = await brad.app.inject({ method, url, headers: { cookie: "bradtrade_llave=" + brad.key, "x-bradtrade": "1" }, ...(body === undefined ? {} : { payload: body as object }) });

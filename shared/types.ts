@@ -247,15 +247,16 @@ export type Settings = {
   news: boolean;
 };
 
-export type NoticeKind = "mercado" | "oportunidad" | "senal" | "operacion" | "resultado" | "riesgo" | "conexion" | "sesion" | "error" | "ia" | "sistema";
+export type NoticeKind = "mercado" | "oportunidad" | "senal" | "operacion" | "resultado" | "riesgo" | "conexion" | "sesion" | "error" | "ia" | "resumen" | "sistema";
 export const NOTICE_LABEL: Record<NoticeKind, string> = {
+  resumen: "Resumen diario",
   mercado: "Apertura y cierre de mercados",
   oportunidad: "Oportunidades en favoritos",
   senal: "Señales de compra y venta",
   operacion: "Operaciones propuestas y ejecutadas",
   resultado: "Resultados de operaciones",
   riesgo: "Límites de riesgo",
-  conexion: "Conexión",
+  conexion: "Conexión e interrupciones",
   sesion: "Sesión vencida",
   error: "Errores de ejecución",
   ia: "Informes de los agentes",
@@ -263,7 +264,10 @@ export const NOTICE_LABEL: Record<NoticeKind, string> = {
 };
 export type Notice = { id: number; kind: NoticeKind; level: "info" | "aviso" | "critico"; title: string; body: string; link: string | null; createdAt: string; read: boolean };
 export type ChannelId = "telegram" | "gchat" | "correo";
-export type ChannelState = { id: ChannelId; name: string; ready: boolean; enabled: boolean; kinds: NoticeKind[]; public: Record<string, string>; lastError: string | null; lastOkAt: string | null };
+export type ChannelState = { id: ChannelId; name: string; ready: boolean; enabled: boolean; kinds: NoticeKind[]; public: Record<string, string>; /** Atiende órdenes escritas en el chat. */ commands: boolean; /** Por qué no puede leerlas. */ commandsError: string | null; lastError: string | null; lastOkAt: string | null };
+
+/** Hora local en que sale el resumen y último día enviado. */
+export type SummaryConfig = { on: boolean; at: string; last: string | null };
 
 export type AuditEntry = { id: number; at: string; actor: "yo" | "robot" | "ia" | "sistema"; action: string; detail: string; env: Env | null };
 
@@ -404,7 +408,7 @@ export type Performance = {
 /** Un tramo del historial, con todos los instrumentos juntos. Las cifras son por 1 unidad arriesgada en cada operación. */
 export type LabSegment = { trades: number; wins: number; winRate: number | null; breakeven: number | null; net: number; /** Resultado medio por día frente a su variación: bajo 2 es difícil distinguirlo del azar. */ t: number };
 export type LabRule = Pick<StrategyInput, "kind" | "params" | "timeframe" | "holdCandles" | "mode" | "minConfirm">;
-export type LabCandidate = { rule: LabRule; origin: "catalogo" | "ia"; fit: LabSegment; check: LabSegment; final: LabSegment; passed: boolean; verdict: string };
+export type LabCandidate = { rule: LabRule; origin: "catalogo" | "ia"; fit: LabSegment; check: LabSegment; final: LabSegment; passed: boolean; verdict: string; /** Fuerza en la mitad que no se usó para elegir, y la que se le exige. */ strength?: number; need?: number };
 export type LabStudy = {
   id: number;
   at: string;
@@ -414,15 +418,41 @@ export type LabStudy = {
   to: number;
   tested: number;
   passed: number;
+  /** Reglas distintas ya examinadas con casi los mismos precios: a más intentos, más se exige. */
+  exams?: number;
   /** Las mejores en el tramo de ajuste y qué hicieron después. */
   best: LabCandidate[];
   families: { label: string; trades: number; perTrade: number }[];
 };
+/** Mercados sin opciones: se gana o se pierde según cuánto se mueva el precio, menos los costos. Aquí todo es fracción de lo invertido. */
+export type MarketGroup = "forex" | "cripto" | "acciones" | "indices" | "materias";
+export const GROUP_LABEL: Record<MarketGroup, string> = { forex: "Forex", cripto: "Cripto", acciones: "Acciones", indices: "Índices", materias: "Materias primas" };
+/** Fracción del precio. Los cargos por mantener abierto son anuales. */
+export type MarketCost = { spread: number; open: number; nightLong: number; nightShort: number };
+export type MarketRule = Omit<LabRule, "mode">;
+export type MarketSegment = { trades: number; winRate: number | null; perTrade: number; t: number };
+export type MarketCandidate = { group: MarketGroup; rule: MarketRule; fit: MarketSegment; check: MarketSegment; final: MarketSegment; /** Fuerza del resultado sin contar la tendencia general del mercado, y la que se le exige. */ strength: number; need: number; passed: boolean; verdict: string };
+export type MarketStudy = {
+  id: number;
+  at: string;
+  ms: number;
+  from: number;
+  to: number;
+  tested: number;
+  passed: number;
+  /** Reglas distintas que ya se han examinado: a más intentos, más se exige. */
+  exams: number;
+  groups: { group: MarketGroup; markets: string[]; from: number; /** Entrar y salir. */ spread: number; /** Mantener abierto un año, el lado más caro. */ yearly: number; trades: number; /** Media por operación antes y después de costos. */ gross: number; net: number }[];
+  best: MarketCandidate[];
+};
 export type LabTrialStatus = "en-prueba" | "con-evidencia" | "retirada";
 export type LabTrial = { id: number; strategyId: number; name: string; rule: LabRule; origin: "catalogo" | "ia"; status: LabTrialStatus; reason: string; startedAt: string; endedAt: string | null; study: LabCandidate; live: Metrics };
 export type LabNote = { id: number; at: string; kind: "estudio" | "prueba" | "retiro" | "evidencia" | "ia" | "sistema"; title: string; body: string };
+/** Si el robot opera ahora las reglas a prueba y, si no, por qué. until: cuándo abre su próximo mercado. */
+export type LabActivity = { state: "operando" | "esperando" | "detenido" | "apagado"; text: string; until: string | null };
 export type LabState = {
   on: boolean;
+  activity: LabActivity;
   working: { text: string; done: number; total: number } | null;
   nextStudyAt: string | null;
   message: string | null;
@@ -430,6 +460,8 @@ export type LabState = {
   totals: { studies: number; tested: number; trials: number; retired: number };
   trials: LabTrial[];
   notes: LabNote[];
+  /** Estudio aparte de forex, cripto, acciones, índices y materias primas. No opera. */
+  markets: { working: { text: string; done: number; total: number } | null; message: string | null; nextAt: string | null; study: MarketStudy | null };
   ai: { perDay: number; today: number; ready: boolean };
   /** Operaciones en DEMO que hacen falta para sacar una conclusión. */
   needed: number;
@@ -437,6 +469,8 @@ export type LabState = {
 
 export type AppState = {
   version: string;
+  /** Demostración: todo lo que se ve es ficticio. */
+  showcase: boolean;
   env: Env;
   realArmed: boolean;
   realBlockers: string[];

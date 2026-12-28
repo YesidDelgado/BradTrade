@@ -1,17 +1,32 @@
-import { FlaskRound, Power, Search } from "lucide-react";
+import { FlaskRound, Play, Power, Search } from "lucide-react";
 import { useState } from "react";
 import { breakevenFor } from "../../../shared/stats.ts";
 import { STRATEGIES } from "../../../shared/strategies.ts";
-import { tfLabel, type LabCandidate, type LabNote, type LabRule, type LabSegment, type LabState, type LabTrial } from "../../../shared/types.ts";
+import { GROUP_LABEL, tfLabel, type LabActivity, type LabCandidate, type LabNote, type LabRule, type LabSegment, type LabState, type LabTrial, type MarketCandidate, type MarketRule, type MarketSegment } from "../../../shared/types.ts";
 import { post, put, useApi, useAppState } from "../api.ts";
-import { ago, day, dt, hm, pct, signed, tone } from "../format.ts";
+import { ago, day, dt, n, pct, signed, tone } from "../format.ts";
 import { go } from "../nav.ts";
 import { ActionButton, Banner, Button, Card, Dialog, Field, Num, Page, Stat, Tag, useToast, Wait, type Tone } from "../ui.tsx";
 
-export const useLab = () => useApi<LabState>("/api/laboratorio", "laboratorio", "ordenes", "ia");
+export const useLab = () => useApi<LabState>("/api/laboratorio", "laboratorio", "estado", "ordenes", "ia");
 export const ruleLine = (r: LabRule) => STRATEGIES[r.kind].params.map((p) => p.label + " " + r.params[p.key]).join(", ") + ". Velas de " + tfLabel(r.timeframe) + ", dura " + (r.timeframe * r.holdCandles) / 60 + " min";
 const TRIAL: Record<LabTrial["status"], [string, Tone]> = { "en-prueba": ["En prueba", "info"], "con-evidencia": ["Con evidencia", "up"], retirada: ["Retirada", "mute"] };
 const NOTE: Record<LabNote["kind"], [string, Tone]> = { estudio: ["Estudio", "mute"], prueba: ["Prueba", "info"], retiro: ["Retiro", "warn"], evidencia: ["Evidencia", "up"], ia: ["IA", "mute"], sistema: ["Sistema", "mute"] };
+
+const ACTIVITY: Record<LabActivity["state"], [string, Tone | undefined]> = { operando: ["Operando", "up"], esperando: ["En espera", undefined], detenido: ["Detenido", "warn"], apagado: ["Apagado", undefined] };
+export const until = (a: LabActivity) => (a.until ? " Abren: " + dt(a.until) + "." : "");
+
+/** Vuelve a poner en marcha el robot, venga de una pausa o de Parar todo. */
+export function Resume() {
+  const s = useAppState();
+  const stopped = s.robot.status === "emergencia";
+  const go = s.lab.on && s.env === "demo";
+  return (
+    <ActionButton kind="primary" icon={<Play />} action={async () => (stopped && (await post("/api/robot/rearmar")), (go || !stopped) && (await post("/api/robot/iniciar")))}>
+      {stopped ? (go ? "Rearmar y seguir" : "Rearmar") : "Reanudar"}
+    </ActionButton>
+  );
+}
 
 /** Enciende todo en un paso y avisa qué apagó. */
 export function StartLab({ label = "Encender laboratorio" }: { label?: string }) {
@@ -91,6 +106,11 @@ export function Laboratorio() {
       }
     >
       {s.env === "real" && <Banner tone="warn">Estás viendo REAL. El laboratorio espera a que vuelvas a DEMO.</Banner>}
+      {s.env === "demo" && lab.activity.state === "detenido" && s.robot.status !== "emergencia" && (
+        <Banner tone="warn" action={s.robot.status === "pausado" || s.robot.status === "detenido" ? <Resume /> : undefined}>
+          {lab.activity.text}
+        </Banner>
+      )}
       {lab.message && <Banner tone="warn">{lab.message}</Banner>}
       {lab.working && (
         <Card className="hot">
@@ -107,8 +127,8 @@ export function Laboratorio() {
         </Card>
       )}
       <div className="stats">
-        <Stat label="Estado" value={lab.on ? "Encendido" : "Apagado"} tone={lab.on ? "up" : undefined} note={lab.on && !lab.working && lab.nextStudyAt ? "Próximo estudio " + hm(lab.nextStudyAt) : undefined} />
-        <Stat label="Reglas medidas" value={lab.totals.tested.toLocaleString("es-CO")} note={lab.totals.studies === 1 ? "En 1 estudio" : "En " + lab.totals.studies + " estudios"} />
+        <Stat label="Ahora" value={ACTIVITY[lab.activity.state][0]} tone={ACTIVITY[lab.activity.state][1]} note={lab.activity.text + until(lab.activity)} />
+        <Stat label="Reglas medidas" value={lab.totals.tested.toLocaleString("es-CO")} note={(lab.totals.studies === 1 ? "En 1 estudio" : "En " + lab.totals.studies + " estudios") + (lab.on && !lab.working && lab.nextStudyAt ? ". Próximo: " + dt(lab.nextStudyAt) : "")} />
         <Stat label="Pasaron a DEMO" value={lab.totals.trials} />
         <Stat label="Retiradas" value={lab.totals.retired} />
         <Stat label="Consultas a la IA" value={lab.ai.today + " de " + lab.ai.perDay} note={lab.ai.ready ? "En 24 horas" : "Sin IA conectada: estudia igual"} />
@@ -116,10 +136,10 @@ export function Laboratorio() {
       <div className="cols side">
         <div className="stack">
           <Card title="A prueba en DEMO" note={"Se decide con " + lab.needed + " operaciones. A la derecha: ganancia, operaciones y acierto frente al que necesita para no perder."}>
-            {active.length ? <Trials list={active} needed={lab.needed} /> : <p className="hint">{lab.on ? "Ninguna regla ha pasado el estudio todavía. Mientras tanto no se opera: eso también cuida tu saldo." : "Enciende el laboratorio para empezar."}</p>}
+            {active.length ? <Trials list={active} needed={lab.needed} /> : <p className="hint">{lab.on ? "Ninguna regla ha pasado el examen todavía. Mientras tanto no se opera: eso también cuida tu saldo." : "Enciende el laboratorio para empezar."}</p>}
           </Card>
           {st && (
-            <Card title="Último estudio" note={st.tested + " reglas en " + st.instruments.length + " mercados, del " + day(st.from) + " al " + day(st.to) + ". Medido " + ago(st.at) + "."}>
+            <Card title="Último estudio" note={st.tested + " reglas en " + st.instruments.length + " mercados, del " + day(st.from) + " al " + day(st.to) + ". Medido " + ago(st.at) + "." + (st.exams ? " Reglas examinadas hasta hoy: " + st.exams + "; a más intentos, más se exige." : "")}>
               {st.best.length ? (
                 <div className="scroll">
                   <table className="table">
@@ -157,6 +177,7 @@ export function Laboratorio() {
               )}
             </Card>
           )}
+          <Markets m={lab.markets} />
           {!!gone.length && (
             <Card title="Retiradas">
               <Trials list={gone.slice(0, 15)} needed={lab.needed} />
@@ -203,6 +224,7 @@ export function Laboratorio() {
             <p>{STRATEGIES[seen.rule.kind].about}</p>
             <p className="hint">{ruleLine(seen.rule)}.</p>
             <p>{seen.verdict}</p>
+            {seen.need !== undefined && <Strength got={seen.strength ?? 0} need={seen.need} />}
           </div>
         </Dialog>
       )}
@@ -212,6 +234,139 @@ export function Laboratorio() {
 const Cell = ({ s }: { s: LabSegment }) => (
   <td className="right">
     <span className={"num c-" + (tone(s.net) ?? "mute")}>{pct(s.winRate)}</span>
+    <p className="hint num">{s.trades} op.</p>
+  </td>
+);
+const Strength = ({ got, need }: { got: number; need: number }) => (
+  <p className="hint">
+    Fuerza del resultado en precios que no se usaron para elegir: {n(got)}. Se le exige {n(need)}.
+  </p>
+);
+
+// ---------- otros mercados ----------
+const lasts = (r: MarketRule) => {
+  const h = (r.timeframe * r.holdCandles) / 3600;
+  return h % 24 ? h + " h" : h === 24 ? "1 día" : h / 24 + " días";
+};
+const plus = (v: number, d = 2) => (v > 0 ? "+" : "") + pct(v, d);
+function Markets({ m }: { m: LabState["markets"] }) {
+  const [seen, setSeen] = useState<MarketCandidate | null>(null);
+  const st = m.study;
+  return (
+    <Card
+      title="Otros mercados"
+      note="Forex, cripto, acciones, índices y materias primas, con operaciones de un día a un mes. Solo estudio: BradTrade no opera aquí."
+      action={
+        <ActionButton icon={<Search />} disabled={!!m.working} action={() => post("/api/laboratorio/mercados")}>
+          Estudiar
+        </ActionButton>
+      }
+    >
+      {m.message && <Banner tone="warn">{m.message}</Banner>}
+      {m.working && (
+        <div className="stack">
+          <div className="row between">
+            <span>{m.working.text}</span>
+            {!!m.working.total && (
+              <span className="num">
+                {m.working.done} de {m.working.total}
+              </span>
+            )}
+          </div>
+          <progress value={m.working.total ? m.working.done / m.working.total : undefined} max={1} aria-label="Avance del estudio de otros mercados" />
+        </div>
+      )}
+      {!st ? (
+        !m.working && <p className="hint">{m.nextAt ? "Se estudia solo, después de las opciones, y se repite cada semana." : "Aún no se ha medido. Pulsa Estudiar; tarda varios minutos."}</p>
+      ) : (
+        <>
+          <p>
+            <strong>{st.passed ? (st.passed === 1 ? "Una regla pasó el examen." : st.passed + " reglas pasaron el examen.") : "Ninguna regla pasó el examen después de costos."}</strong> Se midieron {st.tested.toLocaleString("es-CO")} combinaciones. Medido {ago(st.at)}.{m.nextAt && !m.working ? " Próximo: " + dt(m.nextAt) + "." : ""}
+          </p>
+          <div className="scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Grupo</th>
+                  <th>Desde</th>
+                  <th className="right">Entrar y salir</th>
+                  <th className="right">Mantener un año</th>
+                  <th className="right">Antes de costos</th>
+                  <th className="right">Después</th>
+                </tr>
+              </thead>
+              <tbody>
+                {st.groups.map((g) => (
+                  <tr key={g.group}>
+                    <td title={g.markets.join(", ")}>
+                      {GROUP_LABEL[g.group]}
+                      <p className="hint">{g.markets.length} mercados</p>
+                    </td>
+                    <td className="num">{new Date(g.from * 1000).getFullYear()}</td>
+                    <td className="num right">{pct(g.spread, 3)}</td>
+                    <td className="num right">{pct(g.yearly)}</td>
+                    <td className={"num right c-" + (tone(g.gross) ?? "mute")}>{plus(g.gross, 3)}</td>
+                    <td className={"num right c-" + (tone(g.net) ?? "mute")}>{plus(g.net, 3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="hint">Las dos últimas columnas son la media por operación de todas las reglas, sobre lo invertido y sin apalancamiento.</p>
+          {!!st.best.length && (
+            <div className="scroll">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Mejores reglas</th>
+                    <th className="right">Ajuste</th>
+                    <th className="right">Comprobación</th>
+                    <th className="right">Final</th>
+                    <th>Decisión</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {st.best.map((c, i) => (
+                    <tr key={i}>
+                      <td>
+                        <button type="button" className="link" onClick={() => setSeen(c)}>
+                          {STRATEGIES[c.rule.kind].name}
+                        </button>
+                        <p className="hint">
+                          {GROUP_LABEL[c.group]}, hasta {lasts(c.rule)}
+                        </p>
+                      </td>
+                      <Part s={c.fit} />
+                      <Part s={c.check} />
+                      <Part s={c.final} />
+                      <td>{c.passed ? <Tag tone="up">Pasó</Tag> : <Tag>Descartada</Tag>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="hint">Usa los costos de hoy también para el pasado, no cuenta dividendos y mide las acciones que hoy existen: el resultado real sería algo peor.</p>
+        </>
+      )}
+      {seen && (
+        <Dialog title={STRATEGIES[seen.rule.kind].name + " en " + GROUP_LABEL[seen.group]} onClose={() => setSeen(null)}>
+          <div className="stack pad">
+            <p>{STRATEGIES[seen.rule.kind].about}</p>
+            <p className="hint">
+              {STRATEGIES[seen.rule.kind].params.map((p) => p.label + " " + seen.rule.params[p.key]).join(", ")}. Velas de {tfLabel(seen.rule.timeframe)}, dura hasta {lasts(seen.rule)} o hasta tocar su salida de protección.
+            </p>
+            <p>{seen.verdict}</p>
+            <Strength got={seen.strength} need={seen.need} />
+          </div>
+        </Dialog>
+      )}
+    </Card>
+  );
+}
+const Part = ({ s }: { s: MarketSegment }) => (
+  <td className="right nowrap">
+    <span className={"num c-" + (tone(s.perTrade) ?? "mute")}>{plus(s.perTrade)}</span>
     <p className="hint num">{s.trades} op.</p>
   </td>
 );

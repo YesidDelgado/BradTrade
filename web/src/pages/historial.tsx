@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { useState } from "react";
 import type { Env, Order, OrderStatus } from "../../../shared/types.ts";
 import { useApi, useAppState } from "../api.ts";
@@ -14,7 +15,16 @@ export function Historial() {
   const list = (r.data ?? []).filter((o) => (!status || o.status === status) && (o.symbol + " " + (o.strategyName ?? "")).toLowerCase().includes(q.toLowerCase()));
   const unsure = (r.data ?? []).filter((o) => o.status === "incierta").length;
   return (
-    <Page title="Operaciones" note="Todas las órdenes, también las que riesgo rechazó, con el motivo. Una operación figura abierta o cerrada solo si IQ Option lo confirmó." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
+    <Page title="Operaciones" note="Todas las órdenes, también las que riesgo rechazó, con el motivo. Una operación figura abierta o cerrada solo si IQ Option lo confirmó." actions={
+        <>
+          <a className="btn btn-plain" href={"/api/ordenes/exportar?env=" + env} download>
+            <Download />
+            <span>Exportar a Excel</span>
+          </a>
+          <Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />
+        </>
+      }
+    >
       <Wait r={r} />
       {!!unsure && (
         <Banner tone="warn">

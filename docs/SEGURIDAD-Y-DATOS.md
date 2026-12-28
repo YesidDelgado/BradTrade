@@ -11,6 +11,7 @@
 
 - El servidor escucha solo en `127.0.0.1`. Nadie más en tu red puede abrirlo.
 - Exige una llave que llega con el enlace de inicio y queda en una cookie de este sitio. Rechaza otros dominios y peticiones de otras páginas.
+- Por Telegram solo se puede consultar y parar, desde el chat privado que configuraste. Quien tenga tu Telegram abierto puede ver tu saldo y parar el robot, pero no operar, rearmar ni pasar a REAL.
 - Un programa que ya corra con tu usuario de Windows podría leer lo mismo que tú. Mantén el equipo protegido.
 
 ## Qué sale de tu equipo
@@ -21,7 +22,7 @@
 | Binance (datos públicos) | Qué precios se consultan |
 | Fuentes de noticias y calendario | Una lectura cada 10 minutos |
 | Proveedor de IA que conectes | Tu pregunta y datos de mercado, estrategias, límites y operaciones. El laboratorio le envía mediciones de reglas, hasta el tope diario que fijes. Nunca claves ni sesiones |
-| Canal de avisos que actives | El texto del aviso |
+| Canal de avisos que actives | El texto del aviso, con resultados y saldo en el resumen. En Telegram, también las respuestas a lo que escribas |
 
 ## Protección de las órdenes
 

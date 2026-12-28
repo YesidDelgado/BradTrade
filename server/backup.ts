@@ -1,6 +1,10 @@
-/** Copia diaria de la base en este equipo. Lo cifrado sigue cifrado: la clave está en el llavero, no en la copia. */
+/**
+ * Copia diaria de la base en este equipo. Lo cifrado sigue cifrado: la clave está en el llavero, no en la copia.
+ * No lleva las velas: ocupan casi todo y se vuelven a descargar.
+ */
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Db } from "./db.ts";
 import { errorText } from "./errors.ts";
 
@@ -17,6 +21,12 @@ export function createBackup(dataDir: string, db: Db) {
     const file = path.join(folder, name);
     rmSync(file + ".tmp", { force: true });
     db.sql.prepare("VACUUM INTO ?").run(file + ".tmp");
+    const copy = new DatabaseSync(file + ".tmp");
+    try {
+      copy.exec("DELETE FROM candles; VACUUM");
+    } finally {
+      copy.close();
+    }
     renameSync(file + ".tmp", file);
     for (const old of names().slice(KEEP)) rmSync(path.join(folder, old), { force: true });
   }
