@@ -201,7 +201,7 @@ export function createIqConnector(deps: { env: Env; config: Config; db: Db; secr
     socket = null;
     event("vencida");
     set("vencida", "IQ Option ya no reconoce la sesión. Inicia sesión de nuevo.");
-    notices.add({ kind: "sesion", level: "critico", title: "La sesión " + label + " de IQ Option venció", body: "Inicia sesión de nuevo en Conector IQ Option.", link: "conector", dedupe: "sesion-" + env });
+    notices.add({ kind: "sesion", level: "critico", title: "La sesión " + label + " de IQ Option venció", body: "Inicia sesión de nuevo en Ajustes, IQ Option.", link: "conector", dedupe: "sesion-" + env });
   }
   function lost(reason: string) {
     clearInterval(beat);

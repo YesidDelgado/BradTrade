@@ -66,6 +66,7 @@ test("agentes: el supervisor reparte, usan datos reales y no ven la sesión", as
   assert.equal(w.fake.state.ai.find((b) => b.tools?.[0].function.name === "elegir")!.model, "agil", "tarea corta: modelo ágil");
   assert.ok(w.fake.state.ai.some((b) => b.messages.some((m: { role: string; content: string }) => m.role === "tool" && m.content.includes("limites"))));
   const sent = JSON.stringify(w.fake.state.ai);
+  assert.match(sent, /robotAhora/, "quien responde sabe qué hace el robot");
   for (const secret of [SSID.demo, "clave-de-prueba-0001", w.brad.key]) assert.ok(!sent.includes(secret));
 
   w.fake.state.aiStatus = 401;

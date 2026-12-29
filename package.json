@@ -1,6 +1,6 @@
 {
   "name": "bradtrade",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Plataforma local de trading algorítmico con motor cuantitativo propio, control de riesgo e IA configurable.",

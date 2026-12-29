@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { backtest, grid, optimize, simulate } from "../server/quant/backtest.ts";
-import { adx, aggregate, atr, bollinger, ema, macd, rsi, sma, vwap } from "../shared/indicators.ts";
+import { adx, aggregate, atr, bollinger, channel, ema, macd, rsi, sma, vwap } from "../shared/indicators.ts";
+import { readMarket, RULE } from "../shared/market.ts";
 import { breakevenFor, metrics, wilson } from "../shared/stats.ts";
 import { checkParams, defaults, KINDS, prepare } from "../shared/strategies.ts";
 import type { Candle, StrategyInput } from "../shared/types.ts";
@@ -32,6 +33,45 @@ test("los indicadores tienen el largo de la entrada y aguantan un precio plano",
     assert.ok(Number.isFinite(s.at(-1)!));
   }
   assert.equal(vwap(c), null, "sin volumen no se inventa el VWAP");
+});
+
+test("el canal es la recta de mínimos cuadrados, también tras miles de velas", () => {
+  const x = series(3000).map((k) => k.c);
+  const n = 100;
+  const ch = channel(x, n);
+  assert.ok(Number.isNaN(ch.line[n - 2]));
+  for (const i of [n - 1, 777, 2999]) {
+    const y = x.slice(i - n + 1, i + 1);
+    const mean = y.reduce((a, b) => a + b) / n;
+    const mid = (n - 1) / 2;
+    const slope = y.reduce((a, v, k) => a + (k - mid) * (v - mean), 0) / y.reduce((a, _, k) => a + (k - mid) ** 2, 0);
+    near(ch.slope[i], slope, 1e-9);
+    near(ch.line[i], mean + slope * mid, 1e-8);
+    near(ch.dev[i], Math.sqrt(y.reduce((a, v, k) => a + (v - mean - slope * (k - mid)) ** 2, 0) / n), 1e-8);
+  }
+});
+
+/** Sube seguido y de golpe cae fuera del canal en la última vela. */
+const dip = (drop: number): Candle[] => {
+  const c = Array.from({ length: 800 }, (_, i) => 1 + i * 0.0005 + Math.sin(i) * 0.0005).map((p, i, all) => ({ t: i * 300, o: all[i - 1] ?? p, c: p, h: p + 0.0002, l: p - 0.0002, v: null }));
+  const end = c.at(-1)!;
+  return [...c.slice(0, -1), { ...end, c: end.o - drop, l: end.o - drop - 0.0001 }];
+};
+test("retroceso agotado: entra a favor de la tendencia solo si el precio se sale del canal en contra", () => {
+  const s = { ...rules("agotamiento"), params: RULE };
+  const c = dip(0.004);
+  assert.equal(prepare(s, c)(799)?.direction, "alza");
+  assert.equal(prepare(s, dip(0))(799), null, "sin retroceso no hay entrada");
+  const down = c.map((k) => ({ ...k, o: 3 - k.o, c: 3 - k.c, h: 3 - k.l, l: 3 - k.h }));
+  assert.equal(prepare(s, down)(799)?.direction, "baja");
+});
+
+test("la lectura del mercado dice la misma tendencia y la misma entrada que la regla", () => {
+  const r = readMarket(dip(0.004))!;
+  assert.deepEqual([r.trend, r.direction, r.near], ["alcista", "alza", 1]);
+  assert.ok(readMarket(dip(0))!.near! < 1);
+  assert.equal(readMarket(series(100)), null, "sin velas suficientes no se inventa");
+  assert.equal(readMarket(flat(900).map((k) => ({ ...k, t: k.t * 5 })))!.stretch, 0);
 });
 
 test("agrupar velas conserva apertura, extremos, cierre y volumen", () => {

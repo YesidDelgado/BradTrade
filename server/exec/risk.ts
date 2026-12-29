@@ -11,7 +11,7 @@ import { blackout, localParts, zoned } from "../market/calendar.ts";
 export const ZONE = "America/Bogota";
 const DEFAULTS: Record<Env, RiskConfig> = {
   demo: {
-    confirmed: true, maxCapital: 1000, sizing: "fijo", amount: 1, percent: 1, maxDailyLoss: 20, dailyTarget: 0, maxTradesPerDay: 100, maxOpen: 3, maxExposure: 10, maxLossStreak: 10, cooldownMin: 0,
+    confirmed: true, maxCapital: 1000, sizing: "fijo", amount: 1, percent: 1, maxDailyLoss: 100, dailyTarget: 0, maxTradesPerDay: 500, maxOpen: 3, maxExposure: 10, maxLossStreak: 20, cooldownMin: 0,
     minPayout: 0.7, maxDataAgeSec: 15, maxLatencyMs: 2000, newsMin: 15, requireBacktest: false, instruments: [], strategies: [], days: [1, 2, 3, 4, 5, 6, 0], from: "00:00", to: "23:59",
   },
   real: {
@@ -117,6 +117,7 @@ export function createRisk(db: Db) {
       rule("Sin duplicados", !twin, twin ? "Ya hay una operación en " + c.symbol : "Ninguna abierta en " + c.symbol);
       if (c.strategyId !== null) rule("Duración exacta", x.onTime, x.onTime ? "El vencimiento coincide con la estrategia" : "El vencimiento más cercano dura otra cosa: no sería la operación que se probó");
       if (c.auto) {
+        rule("Sin OTC", x.instrument !== null && !x.instrument.otc, x.instrument?.otc ? "El robot no opera OTC: su precio lo pone el propio bróker" : "Mercado real");
         // EURUSD y EURGBP a la vez son casi la misma apuesta: una operación automática por divisa.
         const mine = currencies(c.symbol);
         const same = db.all("SELECT symbol FROM orders WHERE env=? AND id<>? AND status IN " + OPEN, c.env, c.self ?? 0).map((r) => String(r.symbol)).find((s) => s !== c.symbol && currencies(s).some((k) => mine.includes(k)));

@@ -219,6 +219,16 @@ dialog::backdrop { background: rgb(1 6 16 / 0.72); }
 .md { overflow-wrap: anywhere; max-width: 80ch; } .md > * + * { margin-top: 10px; } .md ul, .md ol { padding-left: 20px; } .md h1, .md h2, .md h3 { font-size: 15px; } .md table { border-collapse: collapse; display: block; overflow-x: auto; } .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; } .md code { font-family: var(--mono); font-size: 0.92em; background: var(--raised); padding: 1px 4px; border-radius: 3px; }
 .unread td:first-child { box-shadow: inset 2px 0 var(--brand); }
 
+/* ---------- mercados ---------- */
+.trend { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 560; white-space: nowrap; }
+.spark { display: block; width: 120px; height: 34px; fill: none; } .spark-big { width: 100%; height: auto; }
+.spark polyline { stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; } .spark-line { stroke: var(--sky); stroke-width: 1.5; } .spark-edge { stroke: var(--line-2); stroke-dasharray: 4 4; }
+.near-bar { display: block; width: 130px; margin-top: 4px; }
+.now-main > .grow { flex-basis: 220px; }
+.pulse { width: 12px; height: 12px; border-radius: 50%; background: var(--line-2); flex: none; } .pulse-on { background: var(--brand); animation: pulse 2s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 8px var(--brand-bg); } }
+.links a { display: flex; align-items: center; gap: 12px; flex: 1; color: var(--text); text-decoration: none; padding: 2px; border-radius: var(--r); } .links a:hover strong { color: var(--brand); } .links strong, .links .hint { display: block; } .links strong { font-weight: 560; } .links svg { color: var(--soft); }
+.back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 @media (max-width: 1180px) {
   .shell { grid-template-columns: 56px 1fr; }
   .side-nav { padding-inline: 8px; } .brand { padding: 2px 0 10px; overflow: hidden; } .logo { width: 104px; } .logo-name { display: none; } .nav-group h2, .nav-group a .grow { display: none; }

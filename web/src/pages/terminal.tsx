@@ -41,7 +41,7 @@ export function Terminal() {
   const inst = list.find((x) => x.id === ids[focus]);
   return (
     <Page
-      title="Terminal"
+      title="Operar a mano"
       actions={
         <Segmented
           label="Ventanas"

@@ -87,6 +87,39 @@ export function bollinger(x: number[], n = 20, mult = 2) {
   return { mid, upper, lower };
 }
 
+/** Canal de tendencia: la recta que mejor sigue los últimos n cierres y cuánto se apartan de ella. */
+export function channel(x: number[], n = 100) {
+  const line = blank(x.length);
+  const dev = blank(x.length);
+  const slope = blank(x.length);
+  // Sumas que avanzan una vela a la vez. Se restan al primer precio para no perder decimales.
+  const base = x[0] ?? 0;
+  const mid = (n - 1) / 2;
+  const sxx = (n * (n * n - 1)) / 12;
+  let sum = 0;
+  let sq = 0;
+  let mix = 0; // cada precio por su lugar dentro de la ventana
+  for (let i = 0; i < x.length; i++) {
+    const y = x[i] - base;
+    if (i >= n) {
+      const old = x[i - n] - base;
+      mix += old - sum;
+      sum -= old;
+      sq -= old * old;
+      mix += y * (n - 1);
+    } else mix += y * i;
+    sum += y;
+    sq += y * y;
+    if (i < n - 1) continue;
+    const mean = sum / n;
+    const sxy = mix - mid * sum;
+    slope[i] = sxy / sxx;
+    line[i] = base + mean + slope[i] * mid;
+    dev[i] = Math.sqrt(Math.max(0, sq - n * mean * mean - (sxy * sxy) / sxx) / n);
+  }
+  return { line, dev, slope };
+}
+
 const trueRange = (c: Candle[]) => c.map((x, i) => (i === 0 ? x.h - x.l : Math.max(x.h - x.l, Math.abs(x.h - c[i - 1].c), Math.abs(x.l - c[i - 1].c))));
 export const atr = (c: Candle[], n = 14) => wilder(trueRange(c), n, 0);
 

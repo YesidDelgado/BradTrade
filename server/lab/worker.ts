@@ -6,7 +6,8 @@ import { recheck, study, unpack, type Again, type Idea, type Packed, type Series
 export type WorkerInput = { packed: Packed[]; ideas: Idea[]; again: Again[]; past: string[] };
 export type WorkerMessage = { done: number; total: number } | { result: StudyResult; again: LabSegment[] };
 const { packed, ideas, again, past } = workerData as WorkerInput;
-const series = packed.map((p) => unpack<Series>(p));
+// splice: los números ya convertidos se sueltan en vez de quedar dos veces en memoria.
+const series = packed.splice(0).map((p) => unpack<Series>(p));
 let last = 0;
 const result = study(series, ideas, (done, total) => {
   if (Date.now() - last < 500) return;

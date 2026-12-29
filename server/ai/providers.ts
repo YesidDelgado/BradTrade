@@ -53,9 +53,9 @@ export function aiErrorText(e: unknown): string {
   if (APICallError.isInstance(cause)) {
     const s = cause.statusCode;
     const detail = cause.message.replace(/\s+/g, " ").slice(0, 200);
-    if (s === 401 || s === 403) return "El proveedor de IA rechazó la clave. Revísala en Proveedores de IA.";
+    if (s === 401 || s === 403) return "El proveedor de IA rechazó la clave. Revísala en Ajustes, Inteligencia artificial.";
     if (s === 402) return "La cuenta del proveedor de IA no tiene saldo.";
-    if (s === 404) return "El modelo elegido no existe o tu cuenta no tiene acceso. Elige otro en Proveedores de IA.";
+    if (s === 404) return "El modelo elegido no existe o tu cuenta no tiene acceso. Elige otro en Ajustes, Inteligencia artificial.";
     if (s === 429) return "El proveedor de IA llegó a su límite de uso o no tiene saldo. " + detail;
     if (s && s >= 500) return "El proveedor de IA tiene problemas en este momento. Intenta de nuevo.";
     if (s === undefined) return "No se pudo llegar al proveedor de IA. Revisa la conexión" + (/127\.0\.0\.1|localhost/.test(cause.url) ? " y que el programa local esté abierto." : ".");
@@ -168,7 +168,7 @@ export function createAi(db: Db, secrets: Secrets, bus: Bus) {
     const c = o.complexity;
     const cfg = config();
     const all = PROVIDERS.map((p) => ({ p, i: info(p) })).filter((x) => x.i.ready);
-    if (!all.length) throw new AppError("Conecta una IA primero, en Proveedores de IA.", 409);
+    if (!all.length) throw new AppError("Conecta una IA primero, en Ajustes, Inteligencia artificial.", 409);
     const list: Route[] = [];
     const add = (p: Provider, model: string, why: string) => {
       if (!list.some((r) => r.p.id === p.id && r.model === model)) list.push({ p, model, effort: effortFor(o.effort, p, c), why });
@@ -187,7 +187,7 @@ export function createAi(db: Db, secrets: Secrets, bus: Bus) {
     if (cfg.routing === "manual") {
       ref(cfg.primary, "Modelo principal");
       ref(cfg.fallback, "Modelo alternativo");
-      if (!list.length) throw new AppError("Elige el modelo principal en Proveedores de IA.", 409);
+      if (!list.length) throw new AppError("Elige el modelo principal en Ajustes, Inteligencia artificial.", 409);
       return list;
     }
     const want = c === 1 ? "fast" : "strong";

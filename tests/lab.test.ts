@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { judge, TRIAL } from "../server/lab/lab.ts";
-import { catalogue, pack, recheck, segment, signature, study, unpack, validIdea, type Series } from "../server/lab/study.ts";
+import { judge, mix, TEAM, TRIAL } from "../server/lab/lab.ts";
+import { catalogue, CORE, pack, recheck, segment, signature, steady, study, unpack, validIdea, type Series } from "../server/lab/study.ts";
 import { aligned } from "../shared/options.ts";
 import { wilson } from "../shared/stats.ts";
-import type { LabState } from "../shared/types.ts";
+import { checkParams } from "../shared/strategies.ts";
+import type { LabCandidate, LabState } from "../shared/types.ts";
+import { demoPrice } from "../scripts/demo-data.ts";
 import { series, startFake, world } from "./fake.ts";
 
 const DAY = [[0, 86_400]] as [number, number][];
@@ -72,6 +74,7 @@ test("laboratorio: se enciende en un paso, estudia, prueba en DEMO, retira y nun
   fake.state.waves = true;
   fake.state.more = { 11: "EURGBP", 12: "USDJPY", 13: "AUDCAD" };
   const w = await world(t, { fake, options: { labCandles: 4000 } });
+  w.brad.db.setSetting("laboratorio.practica", false);
   await w.call("PUT", "/api/ia/otro", { url: fake.base + "/v1", fast: "agil", strong: "potente" });
   const mine = w.brad.strategies.list()[0];
   await w.call("POST", "/api/estrategias/" + mine.id + "/activar", { env: "demo", on: true });
@@ -90,7 +93,7 @@ test("laboratorio: se enciende en un paso, estudia, prueba en DEMO, retira y nun
   assert.ok(s.study!.tested > 150);
   assert.ok(!s.study!.instruments.some((x) => /OTC/.test(x)), "los OTC no entran");
   assert.ok(s.notes.some((n) => n.kind === "ia" && /1 regla/.test(n.title)), "de tres ideas de la IA, dos eran inválidas");
-  assert.ok(s.study!.passed > 0 && s.trials.length > 0 && s.trials.length <= 3, "los precios de prueba son olas: algo debe pasar");
+  assert.ok(s.study!.passed > 0 && s.trials.length > 0 && s.trials.length <= TEAM, "los precios de prueba son olas: algo debe pasar");
   const own = w.brad.strategies.list().filter((x) => x.origin === "laboratorio");
   assert.equal(own.length, s.trials.length);
   assert.ok(own.every((x) => x.activeDemo && !x.activeReal && x.realVersion === null));
@@ -137,4 +140,161 @@ test("laboratorio: el tope diario de IA se respeta y sin IA estudia igual", asyn
   assert.equal(fake.state.ai.length, 0);
   assert.equal(s.totals.studies, 1, s.message ?? "");
   assert.deepEqual([s.on, s.trials.length], [false, 0], "apagado mide, pero no activa nada");
+});
+
+/** Precios al azar: ninguna regla tiene ventaja, como en el mercado de verdad. */
+async function randomWorld(t: import("node:test").TestContext) {
+  const fake = await startFake();
+  t.after(() => fake.close());
+  fake.state.price = demoPrice;
+  fake.state.more = { 21: "GBPUSD", 22: "USDJPY", 23: "EURGBP", 24: "AUDUSD", 61: "EURUSD-OTC", 62: "USDJPY-OTC", 63: "AUDCAD-OTC" };
+  const w = await world(t, { fake, options: { labCandles: 6000 } });
+  w.brad.db.setSetting("laboratorio.practica", false);
+  const lab = async () => (await w.call<LabState>("GET", "/api/laboratorio")).body;
+  const again = async () => {
+    w.brad.db.run("UPDATE lab_studies SET at='2026-01-01T00:00:00.000Z'"); // ya pasó el descanso
+    w.brad.lab.tick();
+    await w.brad.lab.idle();
+  };
+  return { w, fake, lab, again };
+}
+const lose = (w: Awaited<ReturnType<typeof world>>, strategyId: number, n: number, tag: string) => {
+  for (let i = 0; i < n; i++) w.brad.db.run("INSERT INTO orders(key,env,origin,status,instrument_id,symbol,mode,direction,amount,currency,payout,duration,strategy_id,reason,risk,result,pnl,created_at,closed_at) VALUES(?,'demo','robot','cerrada','iq:1','EURUSD','turbo','alza',1,'USD',0.85,300,?,'','[]','perdida',-1,'2026-01-01','2026-01-01')", tag + i, strategyId);
+};
+
+/** Una candidata con los resultados que se pidan en cada tramo. */
+const seg = (net: number, trades = 100) => ({ ...segment([]), trades, net, winRate: net > 0 ? 0.6 : 0.4, breakeven: 0.54 });
+const cand = (kind: string, nets: [number, number, number], x: object = {}) =>
+  ({ origin: "catalogo", rule: { ...validIdea({ kind, params: {}, horizon: 1, minConfirm: 0 })!, ...x }, fit: seg(nets[0]), check: seg(nets[1]), final: seg(nets[2]), all: seg(nets[0] + nets[1] + nets[2], 300), passed: false, verdict: "" }) as unknown as LabCandidate;
+
+test("robot: solo opera lo que ganó en los tres tramos del historial, nunca OTC, y estudia cada media hora", async (t) => {
+  const { w, fake, lab, again } = await randomWorld(t);
+  await w.call("POST", "/api/laboratorio/encender");
+  w.brad.lab.tick();
+  await w.brad.lab.idle();
+  let s = await lab();
+  assert.equal(s.study!.passed, 0, "con precios al azar no debe aprobar nada");
+  assert.ok(s.trials.length <= TEAM);
+  for (const x of s.trials) assert.ok(steady(x.study), x.name + " no ganó en los tres tramos");
+  if (!s.trials.length) assert.match(s.activity.text, /no arriesga/);
+  const otc = w.brad.hub.instruments().filter((i) => i.otc).map((i) => i.id);
+  assert.ok(otc.length >= 3);
+  const clean = () => assert.ok(!w.brad.strategies.active("demo").some((x) => x.instruments.some((i) => otc.includes(i))) && !s.study!.instruments.some((x) => /OTC/.test(x)));
+  clean();
+  const next = Date.parse(s.nextStudyAt!) - Date.now();
+  assert.ok(next > 0 && next <= 30 * 60_000, "vuelve a estudiar en minutos, no en un día");
+  await again();
+  s = await lab();
+  assert.equal(s.totals.studies, 2);
+  assert.equal(s.notes.filter((n) => n.kind === "estudio").length, 1, "un renglón por día");
+  clean();
+  assert.equal(fake.state.orders.length, 0, "el aprendizaje no envía órdenes: eso lo hace el robot, con Riesgo");
+});
+
+test("robot: llena enseguida el puesto libre y saca lo que pierde, lo OTC y lo que ya no gana", async (t) => {
+  const { w, lab } = await randomWorld(t);
+  await w.call("POST", "/api/laboratorio/encender");
+  w.brad.lab.tick();
+  await w.brad.lab.idle();
+  w.brad.db.setSetting("laboratorio.candidatas", [cand("rsi", [5, 5, 5]), cand("macd", [5, 5, 5]), cand("bollinger", [5, 5, 5]), cand("reversion", [5, 5, 5]), cand("rupturas", [5, 5, 5])]);
+  w.brad.lab.tick();
+  let s = await lab();
+  const team = () => s.trials.filter((x) => x.status === "en-prueba");
+  assert.equal(team().length, TEAM);
+  assert.equal(s.activity.state, "operando");
+  // Una que pierde claro sale, y otra entra en el mismo latido sin esperar un estudio.
+  const bad = team()[0];
+  lose(w, bad.strategyId, 20, "p");
+  w.brad.db.setSetting("laboratorio.candidatas", [cand("medias", [5, 5, 5]), cand("tendencia", [5, 5, 5])]);
+  w.brad.lab.tick();
+  s = await lab();
+  assert.equal(s.trials.find((x) => x.id === bad.id)!.status, "retirada");
+  assert.equal(s.totals.studies, 1);
+  assert.equal(team().length, TEAM);
+  // Herencia de la versión anterior: una que perdía en el historial y otra de OTC.
+  const [old, otc] = team();
+  w.brad.db.run("UPDATE lab_trials SET study=? WHERE id=?", JSON.stringify(cand("rsi", [5, -1, 5])), old.id);
+  w.brad.db.run("UPDATE strategies SET data=json_set(data,'$.instruments',json('[\"iq:61\"]')) WHERE id=?", otc.strategyId);
+  w.brad.lab.tick();
+  s = await lab();
+  assert.match(s.trials.find((x) => x.id === old.id)!.reason, /Perdía en el historial/);
+  assert.match(s.trials.find((x) => x.id === otc.id)!.reason, /OTC/);
+});
+
+test("robot: una regla que pasa el examen le quita el puesto a la que peor va", async (t) => {
+  const { w, fake, lab, again } = await randomWorld(t);
+  await w.call("POST", "/api/laboratorio/encender");
+  w.brad.lab.tick();
+  await w.brad.lab.idle();
+  w.brad.db.setSetting("laboratorio.candidatas", ["rsi", "macd", "bollinger", "reversion"].map((k) => cand(k, [5, 5, 5], { timeframe: 900, holdCandles: 3 })));
+  w.brad.lab.tick();
+  const before = (await lab()).trials.filter((x) => x.status === "en-prueba");
+  assert.equal(before.length, TEAM);
+  lose(w, before[2].strategyId, 5, "q");
+  fake.state.price = null;
+  fake.state.waves = true;
+  w.brad.db.run("DELETE FROM candles");
+  w.brad.db.setSetting("laboratorio", { ...w.brad.db.getSetting<object>("laboratorio"), seed: 5 });
+  await again();
+  const s = await lab();
+  const now = s.trials.filter((x) => x.status === "en-prueba");
+  assert.ok(now.some((x) => x.study.passed), JSON.stringify(s.study!.best.map((b) => b.verdict)));
+  assert.ok(now.length <= TEAM);
+});
+
+test("robot: al cambiar la forma de elegir, la versión que más gana releva a la anterior y entran los pares nuevos", async (t) => {
+  const { w, fake, lab, again } = await randomWorld(t);
+  fake.state.price = null;
+  fake.state.waves = true;
+  fake.state.more = { ...fake.state.more, 31: "NZDUSD" };
+  await w.brad.hub.refresh(true);
+  await w.call("POST", "/api/laboratorio/encender");
+  w.brad.db.setSetting("laboratorio", { ...w.brad.db.getSetting<object>("laboratorio"), method: 6 });
+  w.brad.db.setSetting("laboratorio.candidatas", [cand("agotamiento", [5, 5, 5], { params: { periodo: 90, desviaciones: 4.9, tendencia: 300 }, timeframe: 300, holdCandles: 6 })]);
+  w.brad.db.run("INSERT INTO lab_studies(at,tested,passed,data) VALUES(?,0,0,'{}')", new Date().toISOString());
+  w.brad.lab.tick();
+  const old = (await lab()).trials[0];
+  assert.equal(old.status, "en-prueba");
+  w.brad.db.setSetting("laboratorio", { ...w.brad.db.getSetting<object>("laboratorio"), method: 5 });
+  await again();
+  const s = await lab();
+  assert.ok(s.study!.instruments.includes("NZDUSD"));
+  const seat = s.trials.filter((x) => x.rule.kind === "agotamiento" && x.rule.holdCandles === 6 && x.rule.timeframe === 300);
+  assert.ok(seat.filter((x) => x.status === "en-prueba").length <= 1, "un puesto por familia y duración");
+});
+
+test("robot: la práctica opera desde el primer momento, solo en DEMO y sin OTC, no se retira por perder y se apaga con un botón", async (t) => {
+  const { w, lab } = await randomWorld(t);
+  w.brad.db.setSetting("laboratorio.practica", true);
+  await w.call("POST", "/api/laboratorio/encender");
+  w.brad.lab.tick();
+  const p = (await lab()).trials.find((x) => x.study.practice)!;
+  assert.ok(p, "no espera al estudio");
+  assert.equal((await lab()).trials.filter((x) => x.study.practice).length, 2);
+  assert.equal(w.brad.strategies.active("demo").length, 2);
+  const s = w.brad.strategies.active("demo").find((x) => x.id === p.strategyId)!;
+  assert.ok(s.instruments.length > 0 && s.instruments.every((id) => !w.brad.hub.find(id)!.otc) && !s.activeReal);
+  assert.equal(w.brad.lab.isPractice(p.strategyId), true);
+  await w.brad.lab.idle();
+  lose(w, p.strategyId, 30, "z");
+  w.brad.lab.tick();
+  let now = await lab();
+  assert.deepEqual([now.practice, now.trials.find((x) => x.id === p.id)!.status], [true, "en-prueba"]);
+  now = (await w.call<LabState>("PUT", "/api/laboratorio/practica", { on: false })).body;
+  assert.deepEqual([now.practice, now.trials.find((x) => x.id === p.id)!.status], [false, "retirada"]);
+  assert.ok(!w.brad.strategies.active("demo").some((x) => x.id === p.strategyId));
+  await w.call("PUT", "/api/laboratorio/practica", { on: true });
+  assert.equal((await lab()).trials.filter((x) => x.study.practice && x.status === "en-prueba").length, 2);
+});
+
+test("robot: la reserva es variada y no repite lo que ya operó", () => {
+  const c = (kind: string, n: number, net: number) => ({ rule: { kind, params: { periodo: n }, timeframe: 300, holdCandles: 1, mode: "turbo", minConfirm: 0 }, all: { trades: 100, net } }) as unknown as LabCandidate;
+  const many = Array.from({ length: 50 }, (_, i) => c("reversion", i, -i / 10));
+  const got = mix([c("rsi", 1, -30), ...many, many[3]], new Set([signature(many[0].rule)]));
+  assert.deepEqual(got.map((x) => x.rule.kind + x.rule.params.periodo), ["reversion1", "reversion2", "reversion3", "reversion4", "rsi1"]);
+});
+
+test("robot: la regla de partida es válida y existe en el bróker", () => {
+  assert.deepEqual(checkParams(CORE.rule.kind, CORE.rule.params), { params: CORE.rule.params, problem: null });
+  assert.equal(aligned(CORE.rule.mode, 1_699_999_200, CORE.rule.timeframe * CORE.rule.holdCandles), true);
 });

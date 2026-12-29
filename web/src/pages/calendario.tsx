@@ -28,7 +28,7 @@ export function Calendario() {
   const events = (d?.events ?? []).filter((e) => Date.parse(e.at) > now - 3_600_000 && (low || e.impact !== "bajo"));
   const list = (d?.instruments ?? []).filter((i) => !onlyFav || i.favorite).sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(b.open) - Number(a.open) || a.name.localeCompare(b.name));
   return (
-    <Page title="Calendario de mercados" note="Todo en hora de Bogotá. Las sesiones son una guía general: si un instrumento está abierto o no, lo dice su fuente.">
+    <Page title="Horarios y eventos" note="Todo en hora de Bogotá. Las sesiones son una guía general: si un instrumento está abierto o no, lo dice su fuente.">
       <Wait r={r} />
       {d && (
         <>

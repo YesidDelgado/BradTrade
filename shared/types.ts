@@ -89,7 +89,7 @@ export type ScanRow = {
   error: string | null;
 };
 
-export type StrategyKind = "medias" | "rsi" | "macd" | "bollinger" | "accion_precio" | "rupturas" | "tendencia" | "multitemporal" | "reversion";
+export type StrategyKind = "medias" | "rsi" | "macd" | "bollinger" | "accion_precio" | "rupturas" | "tendencia" | "multitemporal" | "reversion" | "agotamiento";
 export type ParamDef = { key: string; label: string; min: number; max: number; step: number; def: number; grid: number[] };
 export type StrategyInput = {
   name: string;
@@ -133,6 +133,11 @@ export type Signal = {
   price: number;
   checks: Check[];
   outcome: string;
+  /** Qué dijo la IA y por qué. Null si no la revisó. */
+  ai: "entrar" | "pasar" | null;
+  aiWhy: string | null;
+  /** Cómo terminó por unidad arriesgada, se haya operado o no. Null si aún no se sabe. */
+  shadow: number | null;
   createdAt: string;
 };
 
@@ -408,7 +413,7 @@ export type Performance = {
 /** Un tramo del historial, con todos los instrumentos juntos. Las cifras son por 1 unidad arriesgada en cada operación. */
 export type LabSegment = { trades: number; wins: number; winRate: number | null; breakeven: number | null; net: number; /** Resultado medio por día frente a su variación: bajo 2 es difícil distinguirlo del azar. */ t: number };
 export type LabRule = Pick<StrategyInput, "kind" | "params" | "timeframe" | "holdCandles" | "mode" | "minConfirm">;
-export type LabCandidate = { rule: LabRule; origin: "catalogo" | "ia"; fit: LabSegment; check: LabSegment; final: LabSegment; passed: boolean; verdict: string; /** Fuerza en la mitad que no se usó para elegir, y la que se le exige. */ strength?: number; need?: number };
+export type LabCandidate = { rule: LabRule; origin: "catalogo" | "ia"; fit: LabSegment; check: LabSegment; final: LabSegment; passed: boolean; verdict: string; /** Fuerza en la mitad que no se usó para elegir, y la que se le exige. */ strength?: number; need?: number; /** Todo el historial junto. */ all?: LabSegment; /** Opera seguido para ver resultados, sin ventaja medida. No compite por un puesto ni se retira sola. */ practice?: boolean };
 export type LabStudy = {
   id: number;
   at: string;
@@ -422,6 +427,8 @@ export type LabStudy = {
   exams?: number;
   /** Las mejores en el tramo de ajuste y qué hicieron después. */
   best: LabCandidate[];
+  /** Las menos malas de las que no pasaron: el robot las prueba en DEMO para no quedarse quieto. */
+  explore?: LabCandidate[];
   families: { label: string; trades: number; perTrade: number }[];
 };
 /** Mercados sin opciones: se gana o se pierde según cuánto se mueva el precio, menos los costos. Aquí todo es fracción de lo invertido. */
@@ -452,6 +459,8 @@ export type LabNote = { id: number; at: string; kind: "estudio" | "prueba" | "re
 export type LabActivity = { state: "operando" | "esperando" | "detenido" | "apagado"; text: string; until: string | null };
 export type LabState = {
   on: boolean;
+  /** Operar seguido en DEMO aunque el historial no le dé ventaja. */
+  practice: boolean;
   activity: LabActivity;
   working: { text: string; done: number; total: number } | null;
   nextStudyAt: string | null;

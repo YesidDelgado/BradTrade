@@ -20,7 +20,7 @@ export function Conector() {
   const [leave, setLeave] = useState(false);
   const base = "/api/iq/" + env;
   return (
-    <Page title="Conector IQ Option" note="Usa tu propia sesión de IQ Option. BradTrade no ve ni guarda tu contraseña, y la sesión queda cifrada en este equipo." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
+    <Page title="IQ Option" note="Usa tu propia sesión de IQ Option. BradTrade no ve ni guarda tu contraseña, y la sesión queda cifrada en este equipo." actions={<Segmented label="Cuenta" value={env} onChange={setEnv} options={[["demo", "DEMO"], ["real", "REAL"]]} />}>
       <div className="cols two">
         <Card title={"Conexión " + envName(env)} action={<Tag tone={STATE[b.state][1]}>{STATE[b.state][0]}</Tag>}>
           {b.message && <Banner tone="warn">{b.message}</Banner>}

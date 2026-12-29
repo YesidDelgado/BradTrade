@@ -13,7 +13,7 @@ export function Configuracion() {
   const backups = useApi<{ folder: string; error: string | null; list: { name: string; bytes: number }[] }>("/api/respaldos");
   const toast = useToast();
   return (
-    <Page title="Configuración">
+    <Page title="Aplicación">
       <div className="cols two">
         <Card title="Escáner y datos">
           <div className="form">
@@ -35,7 +35,7 @@ export function Configuracion() {
           </div>
           <Switch checked={c.publicData} onChange={(publicData) => up({ publicData })} label="Datos públicos de criptomonedas" hint="Precios reales de Binance, solo de consulta. Sirven para analizar y probar sin conectar IQ Option." />
           <Switch checked={c.news} onChange={(news) => up({ news })} label="Actualizar noticias y calendario económico" hint="Si lo apagas, la regla de noticias de Riesgo bloqueará órdenes cuando el calendario quede viejo." />
-          <Switch checked={c.aiVeto} onChange={(aiVeto) => up({ aiVeto })} label="La IA puede vetar órdenes automáticas" hint="Solo puede frenar una orden, nunca crearla ni saltarse una regla." />
+          <Switch checked={c.aiVeto} onChange={(aiVeto) => up({ aiVeto })} label="La IA revisa también tus estrategias" hint="Las señales del robot las revisa siempre. Solo puede frenar una orden, nunca crearla." />
           <div>
             <ActionButton
               kind="primary"

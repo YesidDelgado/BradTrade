@@ -1,5 +1,36 @@
 # Cambios
 
+## 2.0.0 (29 de diciembre de 2026)
+
+**Interfaz nueva**
+
+- Cuatro apartados: **Inicio**, **Mercados**, **Operaciones** y **Ajustes**. Todo lo demás está dentro de Ajustes, con una frase que dice para qué sirve.
+- **Inicio** tiene un solo botón para encender o apagar el robot, el resultado, los mercados en tendencia, lo que decide la IA y las operaciones.
+- **Mercados en tendencia:** hacia dónde va cada par en 5 minutos, 15 minutos y 1 hora, su línea de tendencia, soportes, resistencias, patrones y qué tan cerca está de una entrada.
+
+**Robot nuevo**
+
+- **Nunca opera OTC.** Solo 27 pares reales, en el horario que informa IQ Option. Si están cerrados, dice cuándo abren. También es una regla de riesgo.
+- **Solo opera reglas que ganaron en los tres tramos del historial.** Las que perdían se retiran. Si ninguna gana, no opera y sigue buscando.
+- Regla nueva, **Retroceso agotado**: con una tendencia de fondo, espera a que el precio se salga de su canal en contra y entra a favor de la tendencia. Dura 15 o 30 minutos.
+- **Operar seguido (práctica):** además de la regla principal, opera varias veces por hora en DEMO para que veas resultados. En el historial acierta 50 % y necesita 53,5 %, así que lo normal es que pierda un poco. Sus resultados van aparte y se apaga desde **Inicio**.
+- Ya no hay operaciones de una hora.
+- Estudia cada 30 minutos, y cuando retira una regla otra ocupa su puesto enseguida.
+- Un solo robot y un solo botón: lo que se llamaba laboratorio es el robot.
+
+**IA en cada señal**
+
+- Revisa cada señal del robot con la tendencia, el canal, los niveles, los patrones y las noticias, y puede descartarla. No envía órdenes ni cambia el monto.
+- Queda escrito qué decidió y por qué, y cómo habría terminado lo que descartó. Si sus descartes habrían ganado, opina pero deja de frenar.
+- Cada hora explica en palabras cómo están los mercados.
+- Si le preguntas qué está haciendo el robot, responde con lo que pasa en ese momento: qué vigila, qué par está más cerca de una entrada y qué falta.
+
+**Además**
+
+- **Simulador de Bitcoin** (en Ajustes): sigue la tendencia de Bitcoin y Ethereum con precios públicos y dinero simulado. No se conecta a ninguna cuenta.
+- En DEMO, los límites iniciales suben a 500 operaciones al día, 20 pérdidas seguidas y 100 de pérdida diaria. Si ya habías guardado los tuyos, no cambian. Los de REAL siguen igual.
+- Cada estudio usa cerca de la mitad de la memoria.
+
 ## 1.3.0 (28 de diciembre de 2026)
 
 **Laboratorio**

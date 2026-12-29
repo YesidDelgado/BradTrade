@@ -177,7 +177,7 @@ export async function startFake() {
       if (url.pathname === "/economico") return json([{ title: "FOMC", country: "USD", date: new Date(Date.now() + 2 * 86_400_000).toISOString(), impact: "High", forecast: "", previous: "" }]);
       if (url.pathname === "/api/v3/ticker/24hr") return json([{ symbol: "BTCUSDT", quoteVolume: "900", count: 1 }, { symbol: "USDCUSDT", quoteVolume: "999", count: 1 }, { symbol: "ETHBTC", quoteVolume: "5", count: 1 }]);
       if (url.pathname === "/api/v3/klines") {
-        const size = ({ "1m": 60, "5m": 300, "15m": 900 } as Record<string, number>)[url.searchParams.get("interval")!] ?? 300;
+        const size = ({ "1m": 60, "5m": 300, "15m": 900, "1d": 86_400 } as Record<string, number>)[url.searchParams.get("interval")!] ?? 300;
         const n = Number(url.searchParams.get("limit"));
         const last = Math.floor(Number(url.searchParams.get("endTime") ?? Date.now()) / 1000 / size) * size;
         return json(Array.from({ length: n }, (_, i) => wave(last - (n - 1 - i) * size, size)).map((c) => [c.t * 1000, String(c.o), String(c.h), String(c.l), String(c.c), String(c.v)]));
@@ -195,7 +195,7 @@ export async function startFake() {
         if (s.aiStatus !== 200) return json({ error: { message: "falla de prueba" } }, s.aiStatus);
         const names: string[] = (b.tools ?? []).map((t: Msg) => t.function.name);
         const after = b.messages.at(-1).role === "tool";
-        const args: Record<string, unknown> = { elegir: { agente: "riesgo" }, decidir: { vetar: s.veto, motivo: "Evento cercano" }, confirmar: { ok: true }, proponer_reglas: { reglas: [{ tipo: "rsi", parametros: { periodo: 9, bajo: 25, alto: 75 }, horizonte: 0, confirmaciones: 1 }, { tipo: "inventada", parametros: {}, horizonte: 0, confirmaciones: 0 }, { tipo: "rsi", parametros: { periodo: 900 }, horizonte: 0, confirmaciones: 0 }], nota: "Probar RSI más corto." }, proponer: { id: "iq:1", modalidad: "turbo", direccion: "alza", minutos: 1, motivo: "Ruptura con volumen alto" }, riesgo: {} };
+        const args: Record<string, unknown> = { elegir: { agente: "riesgo" }, decidir: { entrar: !s.veto, motivo: "Evento cercano" }, confirmar: { ok: true }, proponer_reglas: { reglas: [{ tipo: "rsi", parametros: { periodo: 9, bajo: 25, alto: 75 }, horizonte: 0, confirmaciones: 1 }, { tipo: "inventada", parametros: {}, horizonte: 0, confirmaciones: 0 }, { tipo: "rsi", parametros: { periodo: 900 }, horizonte: 0, confirmaciones: 0 }], nota: "Probar RSI más corto." }, proponer: { id: "iq:1", modalidad: "turbo", direccion: "alza", minutos: 1, motivo: "Ruptura con volumen alto" }, riesgo: {} };
         const use = after ? undefined : Object.keys(args).find((k) => names.includes(k));
         const message = use ? { role: "assistant", content: null, tool_calls: [{ id: "t1", type: "function", function: { name: use, arguments: JSON.stringify(args[use]) } }] } : { role: "assistant", content: "Informe de prueba." };
         return json({ id: "x", object: "chat.completion", created: 1, model: b.model, choices: [{ index: 0, message, finish_reason: use ? "tool_calls" : "stop" }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } });

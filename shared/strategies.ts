@@ -2,7 +2,7 @@
  * Estrategias. Cada una precalcula sus series una vez y luego responde por la vela i, usando solo datos hasta i.
  * La misma función sirve para operar y para las pruebas históricas: no hay dos versiones que puedan diferir.
  */
-import { adx, aggregate, atr, bollinger, closes, ema, levels, macd, rsi, sma } from "./indicators.ts";
+import { adx, aggregate, atr, bollinger, channel, closes, ema, levels, macd, rsi, sma } from "./indicators.ts";
 import { candlePatterns } from "./patterns.ts";
 import type { Candle, Check, Direction, ParamDef, StrategyInput, StrategyKind } from "./types.ts";
 
@@ -224,6 +224,31 @@ export const STRATEGIES: Record<StrategyKind, Def> = {
         const entry = d === "alza" ? r[i - 1] < p.rsi && r[i] >= p.rsi : r[i - 1] > 100 - p.rsi && r[i] <= 100 - p.rsi;
         if (!entry) return null;
         return hit(d, { label: "Entrada a favor de la temporalidad mayor", ok: true, detail: "RSI de " + num(r[i - 1], 1) + " a " + num(r[i], 1) + "; EMA mayor en " + price(slow[b]) }, [side("Precio sobre la EMA 9", x[i], f[i], d), withCandle(c[i], d), strong(a[i], 18)]);
+      };
+    },
+  },
+  agotamiento: {
+    name: "Retroceso agotado",
+    about: "Con una tendencia grande, espera a que el precio se salga del canal en contra y entra a favor de la tendencia.",
+    params: [P("periodo", "Velas del canal", 100, 20, 200, 1, [60, 80, 100, 120]), P("desviaciones", "Salida del canal", 3, 1, 5, 0.1, [2.8, 3, 3.3]), P("tendencia", "EMA de tendencia", 240, 50, 300, 1, [200, 240, 280])],
+    warmup: (p) => Math.max(p.periodo, p.tendencia * 2),
+    prepare(c, p) {
+      const x = closes(c);
+      const ch = channel(x, p.periodo);
+      const slow = ema(x, p.tendencia);
+      const r = rsi(x);
+      return (i) => {
+        const z = ch.dev[i] > 0 ? (x[i] - ch.line[i]) / ch.dev[i] : 0;
+        if (!(Math.abs(z) > p.desviaciones)) return null;
+        const d: Direction = z < 0 ? "alza" : "baja";
+        if (d === "alza" ? x[i] <= slow[i] : x[i] >= slow[i]) return null;
+        const up = d === "alza";
+        const wick = up ? Math.min(c[i].o, c[i].c) - c[i].l : c[i].h - Math.max(c[i].o, c[i].c);
+        return hit(d, { label: "Salió del canal contra la tendencia", ok: true, detail: num(Math.abs(z), 1) + " desviaciones, mínimo " + p.desviaciones + "; tendencia de fondo " + (up ? "al alza" : "a la baja") }, [
+          { label: "RSI en extremo", ok: up ? r[i] < 30 : r[i] > 70, detail: "RSI " + num(r[i], 1) },
+          { label: "Canal a favor", ok: up ? ch.slope[i] > 0 : ch.slope[i] < 0, detail: "Canal de " + p.periodo + " velas " + (ch.slope[i] > 0 ? "sube" : "baja") },
+          { label: "Mecha de rechazo", ok: wick >= (c[i].h - c[i].l) * 0.3, detail: "La vela ya devolvió parte del movimiento" },
+        ]);
       };
     },
   },

@@ -8,9 +8,9 @@ flowchart LR
   H --> E[Escáner]
   H --> Q[Motor cuantitativo]
   Q --> R[Robot]
-  Q --> L[Laboratorio]
+  Q --> L[Aprendizaje]
   IA -. ideas .-> L
-  L -->|reglas a prueba, solo DEMO| R
+  L -->|equipo de reglas, solo DEMO| R
   IA[Agentes de IA] -. veto .-> R
   IA -. propuesta .-> X
   R --> X[Motor de ejecución]
@@ -25,16 +25,26 @@ flowchart LR
 - **IA** (`server/ai/`): explica, propone y puede vetar. Si no está, el resto sigue igual.
 - **Ejecución** (`server/exec/`): registra, revisa, envía una vez y verifica.
 
-## Laboratorio
+## Simulador de Bitcoin
 
-`server/lab/` busca reglas y las prueba. No envía órdenes: activa estrategias en DEMO y el robot las opera con las mismas reglas de riesgo.
+`shared/trend.ts` decide y mide el pasado con la misma función. `server/trend.ts` lee los precios diarios, mueve el dinero simulado y lo guarda en `trend_trades` y `trend_days`. No importa ni el motor de órdenes ni un bróker. Si falta un día de precios, no decide.
+
+## Aprendizaje del robot
+
+`server/lab/` estudia, arma el equipo de reglas y lo renueva. No envía órdenes: activa estrategias en DEMO y el robot las opera con las mismas reglas de riesgo.
 
 - `study.ts`: cálculo puro. Genera las reglas con una semilla y las mide en tres tramos: 50 % para elegir, 25 % para comprobar y 25 % final. Una operación que cruza de un tramo a otro no cuenta.
 - `worker.ts`: hace el estudio en otro hilo, para que el robot y la interfaz no esperen. También vuelve a medir las reglas que ya están a prueba.
-- `lab.ts`: el ciclo, las pruebas en DEMO, el retiro y el diario.
+- `lab.ts`: el ciclo, el equipo en DEMO, el retiro y el diario. Solo entran reglas que ganaron en los tres tramos (`steady`); las que no caben quedan en una reserva para llenar puestos libres al instante. Nunca usa OTC.
 - `markets.ts`, `markets-worker.ts` y `survey.ts`: lo mismo para otros mercados, restando margen, comisión y cargo por noche. Mide por grupos y en bloques de 30 días, y descuenta la tendencia del propio mercado. No activa nada.
 
 La suerte se mide por día y no por operación, porque las señales del mismo día en varios pares se parecen. Lo exigido (`strengthNeeded` en `shared/stats.ts`) sube con el número de reglas distintas que ya presentaron el examen: así la mejor de muchas no pasa solo por ser la mejor.
+
+## Mercados en tendencia e IA
+
+- `shared/market.ts`: lectura de un par con velas de 5 minutos: tendencia en varios tiempos, canal, niveles, patrones y cercanía a una entrada. Usa los mismos parámetros que la regla de partida.
+- `server/market/radar.ts`: lee los pares cada minuto y pide a la IA un resumen cada hora.
+- `agents.advise` recibe esa lectura en el momento de la señal y responde entrar o pasar. `robot.ts` guarda la respuesta y su motivo, y `settle()` anota cómo terminó cada señal, operada o no. Con 30 descartes que habrían ganado, la IA deja de frenar.
 
 ## Avisos y Telegram
 

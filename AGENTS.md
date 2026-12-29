@@ -6,9 +6,11 @@ Aplicación local de trading algorítmico: servidor Fastify en TypeScript (Node 
 - `server/app.ts`: arma los módulos, el ciclo de fondo, la seguridad local y las rutas.
 - `server/exec/engine.ts`: única puerta de órdenes hacia el bróker. `server/exec/risk.ts`: reglas de riesgo.
 - `server/broker/types.ts`: contrato de un bróker. `server/broker/iqoption/`: sesión, conexión y lectura de mensajes. `server/broker/public-data.ts`: precios públicos de Binance, solo consulta.
-- `server/robot.ts`: ciclo por vela y modos de autonomía. `server/account.ts`: DEMO, REAL y su habilitación.
+- `server/robot.ts`: ciclo por vela, modos de autonomía y consulta a la IA en cada señal. `server/account.ts`: DEMO, REAL y su habilitación.
 - `server/quant/`: escáner, lectura técnica y pruebas históricas. `server/market/`: velas, calendario y noticias.
-- `server/lab/`: laboratorio. `study.ts` mide reglas, `worker.ts` lo hace en otro hilo y `lab.ts` las prueba y retira en DEMO. `markets.ts` y `survey.ts` estudian otros mercados con sus costos, sin operar.
+- `server/lab/`: aprendizaje del robot ("Robot" en la interfaz). `study.ts` mide reglas, `worker.ts` lo hace en otro hilo y `lab.ts` mantiene el equipo que opera en DEMO: primero las que pasan el examen y luego las que ganaron en los tres tramos del historial. Nunca OTC. `markets.ts` y `survey.ts` estudian otros mercados con sus costos, sin operar.
+- `shared/market.ts` y `server/market/radar.ts`: mercados en tendencia, la lectura que ven la persona y la IA.
+- `shared/trend.ts` y `server/trend.ts`: simulador de Bitcoin, con precios de Binance y dinero simulado. No conoce el motor de órdenes ni debe conocerlo.
 - `server/ai/`: proveedores, enrutador y agentes. `server/vault.ts`: cifrado.
 - `server/pulse.ts`: interrupciones. `server/summary.ts`: resumen diario. `server/telegram.ts`: órdenes por chat, que solo consultan o paran. `server/export.ts`: operaciones para Excel.
 - `server/migrations/`: una por cambio de esquema. Las publicadas no se editan; se agrega otra.
@@ -21,9 +23,9 @@ Aplicación local de trading algorítmico: servidor Fastify en TypeScript (Node 
 3. BradTrade abre siempre en DEMO y con REAL bloqueada. Nada cambia de cuenta por su cuenta. El conector de cada entorno solo usa su tipo de saldo.
 4. REAL solo admite modalidades con una operación ya cerrada en DEMO y la versión de estrategia autorizada.
 5. Sin martingala: el monto nunca depende de haber perdido.
-6. La IA lee, explica, propone o veta. No calcula indicadores, no ve claves ni sesiones y no tiene herramienta para enviar o aprobar. Puede sugerir reglas al laboratorio; decide la medición.
+6. La IA lee, explica, propone o veta. No calcula indicadores, no ve claves ni sesiones y no tiene herramienta para enviar o aprobar. Puede sugerir reglas al robot; decide la medición.
    Por Telegram solo se consulta o se para: nunca se opera, se rearma ni se cambia de cuenta.
-   El laboratorio crea, activa y retira solo sus propias estrategias y solo en DEMO.
+   El aprendizaje crea, activa y retira solo sus propias estrategias y solo en DEMO. No opera OTC ni reglas que perdieron en el historial, salvo la de práctica: la persona la pidió para ver operar al robot, va marcada, se puede apagar y sus resultados se muestran aparte. Lo que no ha demostrado ventaja nunca llega a REAL.
 7. Las claves y la sesión no se escriben en claro, ni en registros, ni se devuelven a la interfaz.
 8. El servidor escucha solo en `127.0.0.1` y no cierra procesos ajenos.
 9. No se inventan precios, probabilidades ni resultados. Lo que no se sabe se muestra como desconocido.

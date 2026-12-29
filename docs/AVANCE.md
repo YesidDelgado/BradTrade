@@ -1,28 +1,29 @@
 # Avance y pendientes
 
-Estado al 28 de diciembre de 2026, versión 1.3.0.
+Estado al 29 de diciembre de 2026, versión 2.0.0.
 
 ## Comprobado
 
 | Parte | Cómo se comprobó |
 | --- | --- |
-| Indicadores, estrategias y prueba histórica | Pruebas automáticas. Ninguna de las 9 reglas mira velas futuras |
-| Riesgo, órdenes, DEMO y REAL, robot, laboratorio, parada de emergencia | Pruebas automáticas contra un IQ Option ficticio, con caídas, silencio, rechazos, sesión vencida y respuestas dañadas |
+| Indicadores, estrategias y prueba histórica | Pruebas automáticas. Ninguna de las 10 reglas mira velas futuras |
+| Riesgo, órdenes, DEMO y REAL, robot, aprendizaje, parada de emergencia | Pruebas automáticas contra un IQ Option ficticio, con caídas, silencio, rechazos, sesión vencida y respuestas dañadas |
 | Sesión, saldo, instrumentos y velas de IQ Option | Con una cuenta DEMO |
 | Órdenes digitales, turbo de 1 minuto y binarias de 15 minutos | En DEMO: abrieron, cerraron y el resultado coincidió con el saldo |
 | Saldo en pantalla | En DEMO: cambia al abrir y al cerrar cada operación |
 | Laboratorio | Con precios de IQ Option: midió 221 reglas en 21 pares en unos 8 minutos, no aprobó ninguna y retiró las 3 que estaban a prueba |
+| Robot 2.0.0 completo | En DEMO: encontró la señal, consultó a la IA, abrió la operación, leyó el resultado y el saldo coincidió. Solo con la regla de práctica: las principales aún no han operado |
 | Estudio de otros mercados | Con precios y costos de IQ Option: 74 mercados, 1.080 combinaciones en unos 4 minutos. No aprobó ninguna y no envió órdenes |
 | Un proveedor de IA | Propuso reglas al laboratorio |
 | Telegram | En DEMO: Telegram aceptó el mensaje de apertura y el de cierre de una operación, y el resumen. La lectura de mensajes del bot conectó sin error |
 | Órdenes por Telegram, resumen a su hora, interrupciones, exportación y demostración | Pruebas automáticas. La demostración, el archivo y las pantallas también se abrieron en Chrome |
-| Las 19 pantallas | Abiertas en Chrome, sin errores |
+| Las pantallas | Abiertas en Chrome, sin errores |
 
 ## Sin comprobar
 
 | Parte | Qué hace falta |
 | --- | --- |
-| Que alguna regla gane | Las pruebas del laboratorio: 100 operaciones por regla, que tardan días o semanas |
+| Que alguna regla gane | 100 operaciones en DEMO por regla, que tardan semanas |
 | Cualquier orden en REAL | No se ha enviado ninguna |
 | Los demás proveedores de IA | Tu clave. Solo se probaron contra un servicio ficticio compatible con OpenAI |
 | Google Chat y correo | Tus datos y el botón **Probar** |
@@ -39,10 +40,53 @@ Medido con precios de IQ Option desde el 3 de marzo de 2026, solo en las horas e
 - Solo 51 ganaron en el tramo de ajuste, y 9 de ellas también en los dos siguientes. La mejor queda por debajo de lo que da la suerte sola con tantos intentos.
 - Tampoco sirvió elegir por hora del día: las 25 combinaciones que mejor se vieron en la primera mitad perdieron un poco en la segunda.
 - Las 3 reglas que el laboratorio 1.1.0 había aprobado con 3 meses de precios pierden con casi 10.
-- En los OTC, todas las familias perdieron cerca de 7 u 8 % por operación. El laboratorio no los usa.
+- En los OTC, todas las familias perdieron cerca de 7 u 8 % por operación. El robot no los opera.
 - Las que siguen la tendencia o las rupturas son las peores. Las de regreso a la media, las menos malas.
 
 Con un pago de 87 % hay que acertar más de 53,5 % solo para no perder. Ningún programa puede garantizar eso.
+
+### La regla que usa el robot
+
+El 29 de diciembre se midieron 371 combinaciones más: seguir la tendencia, líneas, patrones de velas y retrocesos, de 1 a 60 minutos, solo en pares reales y en horario de mercado.
+
+- **Operar muy corto pierde.** Seguir la tendencia a 1 minuto acierta cerca de 43 %, y con líneas y patrones entre 42 y 47 %. Hacen falta 54,6 %.
+- **Lo único que ganó en los tres tramos** fue esperar un retroceso agotado y entrar a favor de la tendencia, a 30 minutos, con canal de 100 velas y salida de 3 desviaciones:
+
+| Tramo | 21 pares de siempre | 6 pares con dólar neozelandés |
+| --- | --- | --- |
+| Para elegir | 443 operaciones, 58,5 % | 135, 57,0 % |
+| Comprobación | 279, 53,4 % | 101, 57,4 % |
+| Final | 288, 54,5 % | 66, 66,7 % |
+
+Hace falta 53,5 %. En total acierta 56,7 % en 1.312 operaciones, unas 6 al día. La versión más exigente, de 3,3 desviaciones, acierta 59,3 %, pero en menos de la mitad de operaciones, y en total gana menos.
+
+- A favor: los pares neozelandeses no se usaron para encontrar la regla, y también ganó ahí.
+- En contra: en índices y acciones no gana, y en metales y petróleo queda casi en cero. Si entra en cualquier vela de 5 minutos, en vez de cada cuarto de hora, pierde en los últimos meses.
+- Casi 9 de cada 10 entradas salen entre 6 y 16 h UTC (1 a. m. a 11 a. m. en Colombia).
+
+**No está demostrado que gane.** Se eligió entre cientos de intentos y la ventaja es pequeña: parte del resultado puede ser suerte. Lo decide DEMO con 100 operaciones.
+
+### Un modelo que aprende de los precios
+
+El 29 de diciembre se midió algo distinto a las reglas fijas: un modelo estadístico con 32 señales de los 21 pares a la vez, reentrenado cada 10 días y medido solo en precios que no había visto.
+
+- A 5 minutos parecía ganar entre junio y septiembre: 55,5 % de acierto con un equilibrio cercano a 54,5 %.
+- En los últimos 42 días de mercado ya no: 51,5 % en 2.543 entradas, y 49,5 % si la orden sale un minuto después.
+- A 15, 30 y 60 minutos no ganó.
+
+No se incluyó en BradTrade.
+
+### Seguir la tendencia en cripto (Simulador de Bitcoin)
+
+El 29 de diciembre se midió con precios diarios de Binance y 0,15 % de costo por movimiento. Las reglas se fijaron antes de ver el resultado.
+
+| Bitcoin y Ethereum, por año | Robot | Comprar y no hacer nada |
+| --- | --- | --- |
+| Desde marzo de 2018 | +38,8 % | +13,4 % |
+| Últimos 5 años | +15,2 % | -5,9 % |
+| Peor caída | -48,8 % | -81,2 % |
+
+Perdió 25 % en 2018 y 30 % en 2022. Bitcoin y Ethereum se eligieron sabiendo que sobrevivieron. Con las 10 monedas más negociadas de cada mes, incluidas las que ya no existen, perdió cerca de 12 % por año desde 2022. Por eso el robot solo usa esas dos y empieza con dinero simulado.
 
 ### Otros mercados
 
@@ -62,5 +106,5 @@ El problema no son solo los costos: antes de restarlos, estas reglas casi no gan
 
 - Forex, cripto, acciones y CFD con margen solo se analizan. Sus órdenes no se habilitan porque no se han podido verificar.
 - Una digital sin confirmar se resuelve a mano.
-- El robot y el laboratorio se detienen si el equipo se suspende.
-- El laboratorio vuelve a medir sobre un historial parecido. Por eso exige más con cada regla examinada, y aun así la prueba en DEMO es la que decide.
+- El robot se detiene si el equipo se suspende.
+- El robot vuelve a medir sobre un historial parecido. Por eso exige más con cada regla examinada, y aun así la prueba en DEMO es la que decide.

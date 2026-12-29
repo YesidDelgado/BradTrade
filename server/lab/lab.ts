@@ -1,13 +1,15 @@
 /**
- * Laboratorio: busca reglas, las prueba con datos históricos, pone a operar en DEMO las que pasan y retira las que fallan.
+ * Aprendizaje del robot: estudia seguido, mantiene un equipo de reglas operando en DEMO y cambia las que fallan.
  *
- * Trabaja solo y sin pedir permiso, pero únicamente en DEMO. No envía órdenes: activa una estrategia y el robot la opera con las
- * mismas reglas de riesgo que cualquier otra. La IA propone qué estudiar; quien decide si una regla pasa es la medición.
+ * Solo opera lo que ganó en los tres tramos del historial, y primero lo que además pasó el examen. Si nada llega, no opera y sigue
+ * buscando. Nunca usa OTC. Trabaja sin pedir permiso, pero únicamente en DEMO. No envía órdenes: activa una estrategia y el robot la
+ * opera con las mismas reglas de riesgo que cualquier otra. La IA propone qué estudiar; quien decide si una regla pasa es la medición.
  */
 import { Worker } from "node:worker_threads";
 import { tool } from "ai";
 import { z } from "zod";
 import { breakevenFor, metrics } from "../../shared/stats.ts";
+import { PAIRS } from "../../shared/market.ts";
 import { KINDS, STRATEGIES } from "../../shared/strategies.ts";
 import { tfLabel, type LabActivity, type LabCandidate, type LabNote, type LabSegment, type LabRule, type LabState, type LabStudy, type LabTrial, type LabTrialStatus, type OptionKind } from "../../shared/types.ts";
 import type { Account } from "../account.ts";
@@ -16,18 +18,17 @@ import type { Bus } from "../bus.ts";
 import type { IqConnector } from "../broker/iqoption/connector.ts";
 import { now, type Db } from "../db.ts";
 import { AppError, errorText } from "../errors.ts";
-import type { Risk } from "../exec/risk.ts";
+import { today, type Risk } from "../exec/risk.ts";
 import type { Hub } from "../market/hub.ts";
 import type { Notices } from "../notices.ts";
 import type { Robot } from "../robot.ts";
 import type { Strategies } from "../strategies.ts";
-import { catalogue, HORIZONS, pack, signature, validIdea, type Again, type Idea, type Packed, type StudyResult } from "./study.ts";
+import { catalogue, CORE, HORIZONS, pack, PRACTICE, signature, steady, STUDY_MEMORY, validIdea, type Again, type Idea, type Packed, type StudyResult } from "./study.ts";
 import type { WorkerInput, WorkerMessage } from "./worker.ts";
 
-const MAX_TRIALS = 3;
-/** Los 21 pares entre estas siete divisas. Siempre los mismos: si cambiaran con la hora, cada estudio diría otra cosa. */
-const MAIN = /^(USD|EUR|GBP|JPY|CHF|CAD|AUD){2}$/;
-const INSTRUMENTS = 21;
+/** Puestos del equipo. */
+export const TEAM = 4;
+const INSTRUMENTS = 28;
 /** Casi 10 meses de velas de 5 minutos, que es todo lo que entrega IQ Option. */
 const CANDLES = 60_000;
 const MIN_CANDLES = 3_000;
@@ -35,9 +36,11 @@ const MIN_PAYOUT = 0.8;
 /** Con menos operaciones, el historial no alcanza para retirar una regla que ya está a prueba. */
 const MIN_AGAIN = 100;
 /** Forma de medir. Al cambiarla se vuelve a estudiar enseguida. */
-const METHOD = 3;
-/** Una vez al día: en menos tiempo el historial es casi el mismo. */
-const EVERY_HOURS = 24;
+const METHOD = 6;
+/** Descanso entre un estudio y el siguiente: deja libre el equipo de la persona y la conexión con el bróker. */
+const REST_MS = 30 * 60_000;
+/** Informes completos que se guardan; de los demás queda la cuenta. */
+const KEEP_STUDIES = 200;
 const HOUR = 3_600_000;
 /** Los precios con que se examina una regla se renuevan en unos cinco meses. Hasta entonces, sus exámenes cuentan como intentos. */
 const EXAM_DAYS = 150;
@@ -58,6 +61,21 @@ export function judge(m: { trades: number; net: number; winLow: number | null; w
   if (m.trades >= TRIAL.needed && m.net <= 0) return { status: "retirada", reason: "Tras " + m.trades + " operaciones no gana." };
   if (m.trades >= TRIAL.most) return { status: "retirada", reason: "Tras " + m.trades + " operaciones no se distingue del azar." };
   return { status: "en-prueba", reason: "" };
+}
+
+const seatOf = (r: LabRule) => r.kind + "|" + r.timeframe + "|" + r.holdCandles;
+/** Reserva variada: pocas por familia y duración, sin las que ya operaron. Si una sola familia la llenara, quedarían puestos vacíos. */
+export function mix(list: LabCandidate[], used: Set<string>, perSeat = 4): LabCandidate[] {
+  const seen = new Set<string>();
+  const seats = new Map<string, number>();
+  return [...list].sort((a, b) => b.all!.net - a.all!.net).filter((c) => {
+    const key = signature(c.rule);
+    const n = seats.get(seatOf(c.rule)) ?? 0;
+    if (used.has(key) || seen.has(key) || n >= perSeat) return false;
+    seen.add(key);
+    seats.set(seatOf(c.rule), n + 1);
+    return true;
+  });
 }
 
 export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: Account; strategies: Strategies; notices: Notices; risk: Risk; broker: IqConnector; robot(): Robot; /** Velas por instrumento; las pruebas usan menos. */ candles?: number }) {
@@ -95,17 +113,20 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
       return { id: Number(r.id), strategyId: Number(r.strategy_id), name: String(r.name), rule: c.rule, origin: c.origin, status: r.status as LabTrialStatus, reason: String(r.reason), startedAt: String(r.started_at), endedAt: r.ended_at as string | null, study: c, live: { ...l.unit, net: l.money } };
     });
   const active = () => trials("WHERE t.status<>'retirada'");
+  /** El equipo que compite por sus puestos. La práctica va aparte. */
+  const team = () => active().filter((t) => !t.study.practice);
+  const practising = () => db.getSetting<boolean>("laboratorio.practica") ?? true;
   const lastStudy = (): LabStudy | null => {
     const r = db.get("SELECT id, at, data FROM lab_studies ORDER BY id DESC LIMIT 1");
     return r ? { ...(JSON.parse(String(r.data)) as LabStudy), id: Number(r.id), at: String(r.at) } : null;
   };
   const aiToday = () => Number(db.get("SELECT count(*) n FROM ai_runs WHERE agent=? AND at>=?", AGENT, new Date(Date.now() - 24 * HOUR).toISOString())!.n);
-  /** Repetir más seguido no enseña nada: el historial es casi el mismo y solo da más ocasiones de acertar por suerte. */
+  /** Estudiar seguido da más ocasiones de acertar por suerte: por eso cada examen sube lo que se exige para pasar. */
   const nextAt = () => {
     const last = db.get("SELECT at FROM lab_studies ORDER BY id DESC LIMIT 1");
-    return last && saved().method === METHOD ? Date.parse(String(last.at)) + EVERY_HOURS * HOUR : 0;
+    return last && saved().method === METHOD ? Date.parse(String(last.at)) + REST_MS : 0;
   };
-
+  const isOtc = (id: string) => /OTC/i.test(hub.find(id)?.symbol ?? String(db.get("SELECT symbol FROM instruments WHERE id=?", id)?.symbol ?? ""));
   /** Qué hace el robot con las reglas a prueba y, si no opera, por qué. */
   function activity(): LabActivity {
     const say = (state: LabActivity["state"], text: string, until: string | null = null): LabActivity => ({ state, text, until });
@@ -119,10 +140,11 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
     const limit = risk.reached("demo");
     if (limit) return say("detenido", "Se alcanzó un límite de riesgo de hoy: " + limit.toLowerCase() + ".");
     const mine = strategies.active("demo").filter((s) => s.origin === "laboratorio");
-    if (!mine.length) return say("esperando", "Ninguna regla ha pasado el examen, así que no opera.");
+    if (!mine.length) return say("esperando", working || !lastStudy() || saved().method !== METHOD ? "Está midiendo reglas con el historial. Empieza a operar al terminar." : "Ninguna regla gana en el historial ahora. Sigue buscando y no arriesga mientras tanto.");
     const modes = mine.flatMap((s) => s.instruments.map((id) => ({ id, m: hub.find(id)?.modes.find((k) => k.kind === s.mode) })));
     const open = new Set(modes.filter((x) => x.m?.open).map((x) => x.id)).size;
-    if (open) return say("operando", "Vigila " + open + (open === 1 ? " mercado" : " mercados") + ". Entra solo cuando se cumple la regla.");
+    const good = team().filter((t) => t.study.passed).length;
+    if (open) return say("operando", mine.length + (mine.length === 1 ? " regla vigila " : " reglas vigilan ") + open + (open === 1 ? " mercado. " : " mercados. ") + (good ? good + (good === 1 ? " pasó" : " pasaron") + " el examen." : (team().length ? (team().length === 1 ? "La principal ganó" : "Las " + team().length + " principales ganaron") + " en el historial; falta demostrarlo en DEMO." : "Por ahora solo opera la práctica, mientras termina de medir las demás.")));
     const next = Math.min(...modes.flatMap((x) => x.m?.schedule.map(([from]) => from).filter((from) => from * 1000 > Date.now()) ?? []));
     return say("esperando", "Sus mercados están cerrados.", Number.isFinite(next) ? new Date(next * 1000).toISOString() : null);
   }
@@ -133,7 +155,7 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
     if (s?.activeDemo) strategies.labSwitch(t.strategyId, false, reason);
     if (s?.version === 1) strategies.labRemove(t.strategyId); // si la editaste, ya es tuya
     note("retiro", "Retiró " + t.name, reason + " Resultado en DEMO: " + t.live.trades + " operaciones, acierto " + pc(t.live.winRate) + ", neto " + t.live.net.toFixed(2).replace(".", ",") + ".");
-    notices.add({ kind: "ia", title: "El laboratorio retiró " + t.name, body: reason, link: "laboratorio" });
+    notices.add({ kind: "ia", title: "El robot retiró " + t.name, body: reason, link: "laboratorio" });
   }
   /** Revisa lo que está en prueba con sus resultados confirmados por IQ Option. */
   function review() {
@@ -144,8 +166,12 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
       else if (s.version !== 1) retire(t, "La editaste tú: ya no es la regla que se estudió.");
       else if (!s.activeDemo) retire(t, "La apagaste tú.");
       else {
-        const j = judge(live(t.strategyId).unit);
-        if (j.status === "retirada") retire(t, j.reason);
+        const m = live(t.strategyId).unit;
+        const j = judge(m);
+        if (t.study.practice && !s.instruments.some(isOtc)) continue; // la apaga la persona o los límites de riesgo
+        if (s.instruments.some(isOtc)) retire(t, "Operaba mercados OTC, que el robot ya no usa.");
+        else if (!t.study.passed && !steady(t.study)) retire(t, "Perdía en el historial. El robot ya no opera reglas así.");
+        else if (j.status === "retirada") retire(t, j.reason);
         else if (j.status === "con-evidencia" && t.status !== "con-evidencia") {
           db.run("UPDATE lab_trials SET status='con-evidencia', reason=? WHERE id=?", j.reason, t.id);
           note("evidencia", t.name + " tiene evidencia", j.reason + " Sigue en DEMO. Pasarla a REAL es decisión tuya.");
@@ -155,15 +181,14 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
     }
   }
 
-  /** Mercados reales con buen pago. Los OTC los cotiza el propio bróker y en ellos ninguna familia de reglas dio resultado. */
+  /** Los pares principales con buen pago. Los OTC no entran: su precio lo pone el propio bróker. */
   function universe() {
-    const rank = (i: { symbol: string; category: string }) => (i.category !== "forex" ? 2 : MAIN.test(i.symbol) ? 0 : 1);
     return hub
       .instruments()
-      .filter((i) => i.source === "iqoption" && !i.otc && !/OTC/i.test(i.symbol))
+      .filter((i) => i.source === "iqoption" && PAIRS.test(i.symbol) && !i.otc)
       .map((i) => ({ i, modes: i.modes.filter((m) => (m.kind === "turbo" || m.kind === "binary") && m.executable && m.payout !== null && m.payout >= MIN_PAYOUT && (m.open || m.schedule.length)) }))
       .filter((x) => x.modes.length)
-      .sort((a, b) => rank(a.i) - rank(b.i) || a.i.symbol.localeCompare(b.i.symbol))
+      .sort((a, b) => a.i.symbol.localeCompare(b.i.symbol))
       .slice(0, INSTRUMENTS);
   }
   async function load(): Promise<Packed[]> {
@@ -181,13 +206,17 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
 
   /** La IA sugiere qué estudiar a partir de lo ya medido. Lo que proponga pasa por la misma medición que el resto. */
   async function askAi(): Promise<Idea[]> {
-    if (!ai.summary().ready || aiToday() >= saved().aiPerDay) return [];
+    const perDay = saved().aiPerDay;
+    if (!ai.summary().ready || aiToday() >= perDay) return [];
+    // Repartidas en el día: con estudios seguidos, el tope se gastaría en la primera hora.
+    const before = db.get("SELECT at FROM ai_runs WHERE agent=? ORDER BY id DESC LIMIT 1", AGENT);
+    if (before && Date.now() - Date.parse(String(before.at)) < (24 * HOUR) / perDay) return [];
     const last = lastStudy();
     step("La IA piensa qué estudiar");
     try {
       const r = await ai.ask({
         agent: AGENT, task: "Proponer reglas para estudiar", complexity: 2, maxSteps: 1, timeoutMs: 90_000, provider: null, model: null, effort: "auto", signal: abort.signal,
-        instructions: "Ayudas al laboratorio de BradTrade a elegir qué reglas de trading estudiar con datos históricos. Llama la herramienta proponer_reglas con hasta 6 reglas distintas de las ya medidas. Básate en lo que muestran los datos: qué familias pierden menos, qué horizontes y qué se retiró. No prometas resultados: la medición decide. La nota va en español, máximo dos frases, sin jerga.",
+        instructions: "Ayudas al robot de BradTrade a elegir qué reglas de trading estudiar con datos históricos. Llama la herramienta proponer_reglas con hasta 6 reglas distintas de las ya medidas. Básate en lo que muestran los datos: qué familias pierden menos, qué horizontes y qué se retiró. No prometas resultados: la medición decide. La nota va en español, máximo dos frases, sin jerga.",
         prompt: JSON.stringify({
           tipos: KINDS.map((k) => ({ tipo: k, idea: STRATEGIES[k].about, parametros: STRATEGIES[k].params.map((p) => ({ clave: p.key, nombre: p.label, min: p.min, max: p.max, paso: p.step })) })),
           horizontes: HORIZONS.map((h, i) => ({ horizonte: i, velasDeMinutos: h.timeframe / 60, duraMinutos: (h.timeframe * h.holdCandles) / 60 })),
@@ -207,10 +236,14 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
 
   let worker: Worker | null = null;
   /** Reglas que ya presentaron el examen con precios que siguen en uso. */
-  const examined = () => [...new Set(db.all("SELECT data FROM lab_studies WHERE at>=?", new Date(Date.now() - EXAM_DAYS * 24 * HOUR).toISOString()).flatMap((r) => (JSON.parse(String(r.data)) as LabStudy).best.map((b) => signature(b.rule))))];
+  const examined = () => db.all("SELECT signature FROM lab_exams WHERE otc=0 AND at>=?", new Date(Date.now() - EXAM_DAYS * 24 * HOUR).toISOString()).map((r) => String(r.signature));
+  if (!db.getSetting("laboratorio.examenes")) {
+    for (const r of db.all("SELECT at, data FROM lab_studies")) for (const b of (JSON.parse(String(r.data)) as LabStudy).best) db.run("INSERT INTO lab_exams(signature,otc,at) VALUES(?,0,?) ON CONFLICT DO NOTHING", signature(b.rule), String(r.at));
+    db.setSetting("laboratorio.examenes", true);
+  }
   const measure = (packed: Packed[], ideas: Idea[], again: Again[]) =>
     new Promise<{ result: StudyResult; again: LabSegment[] } | null>((resolve, reject) => {
-      const w = (worker = new Worker(new URL("./worker.ts", import.meta.url), { workerData: { packed, ideas, again, past: examined() } satisfies WorkerInput, transferList: packed.map((p) => p.data.buffer) }));
+      const w = (worker = new Worker(new URL("./worker.ts", import.meta.url), { workerData: { packed, ideas, again, past: examined() } satisfies WorkerInput, transferList: packed.map((p) => p.data.buffer), resourceLimits: STUDY_MEMORY }));
       w.on("message", (m: WorkerMessage) => ("result" in m ? resolve(m) : step("Probando reglas con datos históricos", m.done, m.total)));
       w.on("error", reject);
       w.on("exit", () => {
@@ -219,6 +252,16 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
       });
     });
 
+  const pool = () => (saved().method === METHOD ? (db.getSetting<LabCandidate[]>("laboratorio.candidatas") ?? []) : []);
+  /** Un solo renglón por día: con estudios seguidos, uno por estudio taparía lo importante. */
+  function dayNote(r: StudyResult) {
+    const day = today();
+    const t = db.getSetting<{ day: string; id: number; studies: number; tested: number; passed: number }>("laboratorio.hoy");
+    const sum = t?.day === day ? { ...t, studies: t.studies + 1, tested: t.tested + r.tested, passed: t.passed + r.passed } : { day, id: 0, studies: 1, tested: r.tested, passed: r.passed };
+    if (sum.id) db.run("DELETE FROM lab_notes WHERE id=?", sum.id);
+    note("estudio", "Hoy midió " + sum.tested + " reglas en " + sum.studies + (sum.studies === 1 ? " estudio" : " estudios"), (sum.passed ? sum.passed + (sum.passed === 1 ? " pasó" : " pasaron") + " el examen." : (r.explore?.length ? r.explore.length + (r.explore.length === 1 ? " gana" : " ganan") + " en los tres tramos del historial, sin demostrar que no sea suerte." : "Ninguna gana en los tres tramos del historial.")) + " Último: " + r.instruments.length + " mercados" + ", historial de " + Math.round((r.to - r.from) / 86_400) + " días.");
+    db.setSetting("laboratorio.hoy", { ...sum, id: Number(db.get("SELECT max(id) m FROM lab_notes")!.m) });
+  }
   async function work() {
     const started = Date.now();
     const series = await load();
@@ -227,40 +270,80 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
       message = "Faltan mercados con historial suficiente. Se reintenta en unos minutos.";
       return;
     }
-    const ideas = [...(await askAi()), ...catalogue(saved().seed)];
+    const ideas = [CORE, ...(await askAi()), ...catalogue(saved().seed)];
     if (closed) return;
     step("Probando reglas con datos históricos", 0, ideas.length);
-    const testing = active().filter((t) => t.status === "en-prueba");
-    const own = new Map(strategies.list().map((s) => [s.id, s.instruments]));
-    const got = await measure(series, ideas, testing.map((t) => ({ rule: t.rule, ids: own.get(t.strategyId) ?? [] })));
+    const own = new Map(strategies.list().map((s) => [s.id, s]));
+    const testing = team().filter((t) => t.status === "en-prueba" && own.has(t.strategyId));
+    const fresh = saved().method !== METHOD;
+    const got = await measure(series, ideas, testing.map((t) => ({ rule: t.rule, ids: fresh ? series.map((x) => x.id) : own.get(t.strategyId)!.instruments })));
     if (!got || closed) return;
-    const r = got.result;
+    const r: StudyResult = got.result;
     save({ seed: saved().seed + 1, method: METHOD });
-    db.run("INSERT INTO lab_studies(at,tested,passed,data) VALUES(?,?,?,?)", now(), r.tested, r.passed, JSON.stringify({ ...r, ms: Date.now() - started }));
-    note("estudio", "Midió " + r.tested + " reglas en " + r.instruments.length + " mercados", (r.passed ? r.passed + (r.passed === 1 ? " pasó" : " pasaron") + " el examen." : "Ninguna pasó el examen. No se activa nada: operar sin ventaja es perder poco a poco.") + " Historial de " + Math.round((r.to - r.from) / 86_400) + " días.");
+    db.tx(() => {
+      const id = Number(db.get("INSERT INTO lab_studies(at,tested,passed,data) VALUES(?,?,?,?) RETURNING id", now(), r.tested, r.passed, JSON.stringify({ ...r, ms: Date.now() - started }))!.id);
+      db.run("UPDATE lab_studies SET data='{}' WHERE id<=? AND data<>'{}'", id - KEEP_STUDIES);
+      for (const b of r.best) db.run("INSERT INTO lab_exams(signature,otc,at) VALUES(?,0,?) ON CONFLICT DO UPDATE SET at=excluded.at", signature(b.rule), now());
+    });
+    // La reserva guarda las mejores candidatas de todos los estudios, no solo del último.
+    const list = mix([...(r.explore ?? []), ...(fresh ? [] : pool())], new Set(db.all("SELECT signature FROM lab_trials").map((x) => String(x.signature)))).slice(0, 40);
+    db.setSetting("laboratorio.candidatas", list);
+    dayNote(r);
     message = null;
-    // Lo que ya está a prueba se examina igual que lo nuevo: esperar cien operaciones para algo que el historial ya contesta es perder semanas.
-    const still = new Set(active().map((t) => t.id));
+    // Lo que pasó el examen y ya no se sostiene se va.
+    const still = new Set(team().map((t) => t.id));
     for (const [k, t] of testing.entries()) {
       const a = got.again[k];
       if (still.has(t.id) && a.trades >= MIN_AGAIN && a.net <= 0) retire(t, "Con todo el historial pierde: acertó " + pc(a.winRate) + " en " + a.trades + " operaciones y necesita " + pc(a.breakeven) + ".");
+      // Al cambiar la forma de elegir, lo que ya operaba compite de nuevo por su puesto.
+      else if (fresh && still.has(t.id) && !t.study.passed && list.some((c) => seatOf(c.rule) === seatOf(t.rule) && c.all!.net > a.net)) retire(t, "Otra versión de la misma regla gana más con los pares que ahora vigila.");
     }
-    promote(r, series);
+    fill(r.best.filter((x) => x.passed), series);
+    fill(list, series);
   }
-  function promote(r: Pick<LabStudy, "best">, series: Packed[]) {
+
+  /** Completa el equipo. Una regla que pasó el examen puede quitarle el puesto a la que peor va. */
+  function fill(from: LabCandidate[], series?: Packed[]) {
     if (!saved().on || account.env() !== "demo") return;
     const known = new Set(db.all("SELECT signature FROM lab_trials").map((x) => String(x.signature)));
-    for (const c of r.best.filter((x) => x.passed)) {
-      const now3 = active();
-      if (now3.length >= MAX_TRIALS) return;
+    for (const c of from) {
       const sig = signature(c.rule);
+      if (known.has(sig)) continue;
+      const seats = team();
       // Dos versiones casi iguales darían las mismas señales: una por familia y duración.
-      if (known.has(sig) || now3.some((t) => t.rule.kind === c.rule.kind && t.rule.mode === c.rule.mode)) continue;
+      const twin = seats.find((t) => seatOf(t.rule) === seatOf(c.rule));
+      if (twin && (!c.passed || twin.study.passed)) continue;
+      if (twin) retire(twin, "Deja su puesto a otra versión que sí pasó el examen.");
+      else if (seats.length >= TEAM) {
+        const worst = c.passed ? seats.filter((t) => !t.study.passed).sort((a, b) => a.live.net - b.live.net)[0] : undefined;
+        if (!worst) return;
+        retire(worst, "Deja su puesto a una regla que sí pasó el examen.");
+      }
+      const instruments = series ? series.filter((x) => x.offers[c.rule.mode as OptionKind]).map((x) => x.id) : universe().filter((x) => x.modes.some((m) => m.kind === c.rule.mode)).map((x) => x.i.id);
+      if (!instruments.length) continue;
+      known.add(sig);
       const n = Number(db.get("SELECT count(*) n FROM lab_trials")!.n) + 1;
-      const s = strategies.fromLab({ ...c.rule, name: "Lab " + n + " · " + STRATEGIES[c.rule.kind].name, direction: "ambas", instruments: series.filter((x) => x.offers[c.rule.mode as OptionKind]).map((x) => x.id) }, "Pasó el estudio con datos históricos");
+      const s = strategies.fromLab({ ...c.rule, name: "Regla " + n + " · " + STRATEGIES[c.rule.kind].name, direction: "ambas", instruments }, c.passed ? "Pasó el examen con datos históricos" : "Ganó en los tres tramos del historial");
       db.run("INSERT INTO lab_trials(strategy_id,signature,status,study,reason,started_at) VALUES(?,?,'en-prueba',?,'',?)", s.id, sig, JSON.stringify(c), now());
-      strategies.labSwitch(s.id, true, "Empieza su prueba en DEMO");
-      note("prueba", "Empezó a probar " + s.name + " en DEMO", ruleText(c.rule) + ". En el historial acertó " + pc(c.final.winRate) + " en el tramo final y necesita " + pc(c.final.breakeven) + ". Se decide con " + TRIAL.needed + " operaciones.");
+      strategies.labSwitch(s.id, true, "Empieza a operar en DEMO");
+      const h = c.passed ? c.final : (c.all ?? c.final);
+      note("prueba", s.name + " empezó a operar en DEMO", ruleText(c.rule) + ". " + (c.passed ? "Pasó el examen: en el tramo final acertó " : "Ganó en los tres tramos del historial, sin descartar la suerte: acertó ") + pc(h.winRate) + " y necesita " + pc(h.breakeven) + ". Se decide con " + TRIAL.needed + " operaciones.");
+    }
+  }
+  /** Pone o quita la regla de práctica según lo que pidió la persona. */
+  function practise() {
+    const list = active().filter((x) => x.study.practice);
+    if (!practising()) return list.forEach((t) => retire(t, "Apagaste Operar seguido."));
+    if (!saved().on || account.env() !== "demo" || !broker.ready()) return;
+    const instruments = universe().filter((x) => x.modes.some((m) => m.kind === "binary")).map((x) => x.i.id);
+    if (!instruments.length) return;
+    for (const t of list) if (!PRACTICE.some((c) => signature(c.rule) === signature(t.rule))) retire(t, "La reemplazó otra práctica que opera más seguido.");
+    for (const c of PRACTICE) {
+      if (list.some((t) => signature(t.rule) === signature(c.rule))) continue;
+      const s = strategies.fromLab({ ...c.rule, name: "Práctica · " + STRATEGIES[c.rule.kind].name, direction: "ambas", instruments }, "Opera seguido para ver resultados en DEMO");
+      db.run("INSERT INTO lab_trials(strategy_id,signature,status,study,reason,started_at) VALUES(?,?,'en-prueba',?,'',?)", s.id, "practica|" + s.id, JSON.stringify(c), now());
+      strategies.labSwitch(s.id, true, "Opera seguido en DEMO");
+      note("prueba", s.name + " empezó a operar en DEMO", "Opera varias veces por hora para que veas resultados. En el historial, la práctica acertó 50 % y necesita 53,5 %: lo normal es que pierda un poco.");
     }
   }
   function begin() {
@@ -279,13 +362,20 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
 
   return {
     on: () => saved().on,
+    isPractice: (strategyId: number) => Boolean(db.get("SELECT 1 x FROM lab_trials WHERE strategy_id=? AND json_extract(study,'$.practice')=1", strategyId)),
+    setPractice(on: boolean) {
+      db.setSetting("laboratorio.practica", on);
+      db.audit("yo", on ? "Encendió Operar seguido" : "Apagó Operar seguido", "Solo en DEMO", "demo");
+      practise();
+      changed();
+    },
     busy: () => running !== null,
     state: (): Omit<LabState, "markets"> => {
       const c = saved();
       const t = db.get("SELECT count(*) n, coalesce(sum(tested),0) s FROM lab_studies")!;
       const tr = db.get("SELECT count(*) n, coalesce(sum(status='retirada'),0) r FROM lab_trials")!;
       return {
-        on: c.on, activity: activity(), working, message, study: lastStudy(), nextStudyAt: c.on ? new Date(Math.max(Date.now(), nextAt(), retryAt)).toISOString() : null, trials: trials(), needed: TRIAL.needed,
+        on: c.on, practice: practising(), activity: activity(), working, message, study: lastStudy(), nextStudyAt: c.on ? new Date(Math.max(Date.now(), nextAt(), retryAt)).toISOString() : null, trials: trials(), needed: TRIAL.needed,
         totals: { studies: Number(t.n), tested: Number(t.s), trials: Number(tr.n), retired: Number(tr.r) }, ai: { perDay: c.aiPerDay, today: aiToday(), ready: ai.summary().ready > 0 },
         notes: db.all("SELECT * FROM lab_notes ORDER BY id DESC LIMIT 60").map((r) => ({ id: Number(r.id), at: String(r.at), kind: r.kind as LabNote["kind"], title: String(r.title), body: String(r.body) })),
       };
@@ -293,35 +383,35 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
     summary: () => ({ on: saved().on, working: working?.text ?? null, trials: Number(db.get("SELECT count(*) n FROM lab_trials WHERE status<>'retirada'")!.n) }),
     configure(aiPerDay: number) {
       save({ aiPerDay });
-      db.audit("yo", "Cambió el tope de IA del laboratorio", aiPerDay + " consultas al día", "demo");
+      db.audit("yo", "Cambió el tope de IA del robot", aiPerDay + " consultas al día", "demo");
       changed();
     },
     /** Un solo paso: enciende el laboratorio y el robot en DEMO. Las estrategias activas de la persona se apagan para medir limpio. */
     start(): { turnedOff: string[] } {
-      if (account.env() !== "demo") throw new AppError("El laboratorio solo trabaja en DEMO. Cambia a DEMO primero.", 409);
+      if (account.env() !== "demo") throw new AppError("El robot solo aprende y opera solo en DEMO. Cambia a DEMO primero.", 409);
       if (!broker.ready()) throw new AppError("Conecta IQ Option DEMO primero.", 409);
       if (deps.robot().state("demo").status === "emergencia") throw new AppError("Hay una parada de emergencia. Rearma el robot primero.", 409);
       const mine = strategies.list().filter((s) => s.activeDemo && s.origin === "persona");
       for (const s of mine) strategies.activate(s.id, "demo", false);
       const first = !saved().on;
       save({ on: true });
-      for (const t of active()) if (strategies.list().some((s) => s.id === t.strategyId)) strategies.labSwitch(t.strategyId, true, "Laboratorio encendido");
+      for (const t of active()) if (strategies.list().some((s) => s.id === t.strategyId)) strategies.labSwitch(t.strategyId, true, "Robot encendido");
       deps.robot().setMode("demo", "autonomo");
       deps.robot().start("demo");
       if (first) {
-        db.audit("yo", "Encendió el laboratorio", "Autonomía completa en DEMO", "demo");
-        note("sistema", "Laboratorio encendido", mine.length ? "Se apagaron en DEMO tus estrategias activas: " + mine.map((s) => s.name).join(", ") + ". Puedes volver a activarlas en Estrategias." : "");
+        db.audit("yo", "Encendió el robot autónomo", "Estudia y opera solo en DEMO", "demo");
+        note("sistema", "Robot encendido", mine.length ? "Se apagaron en DEMO tus estrategias activas: " + mine.map((s) => s.name).join(", ") + ". Puedes volver a activarlas en Ajustes, Estrategias propias." : "");
       }
       return { turnedOff: mine.map((s) => s.name) };
     },
     stop() {
       if (!saved().on) return;
       save({ on: false });
-      for (const t of active()) if (strategies.list().some((s) => s.id === t.strategyId)) strategies.labSwitch(t.strategyId, false, "Laboratorio apagado");
+      for (const t of active()) if (strategies.list().some((s) => s.id === t.strategyId)) strategies.labSwitch(t.strategyId, false, "Robot apagado");
       const st = deps.robot().state("demo").status;
       if (st === "activo" || st === "pausado") deps.robot().stop("demo");
-      db.audit("yo", "Apagó el laboratorio", "Lo que estaba en prueba queda en espera", "demo");
-      note("sistema", "Laboratorio apagado", "Lo que estaba en prueba queda en espera y sigue donde iba al encenderlo.");
+      db.audit("yo", "Apagó el robot autónomo", "Sus reglas quedan en espera", "demo");
+      note("sistema", "Robot apagado", "Sus reglas quedan en espera y siguen donde iban al encenderlo.");
     },
     /** Empieza un estudio ahora, sin esperar el turno. */
     studyNow() {
@@ -331,6 +421,9 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
     tick() {
       if (!saved().on || account.env() !== "demo" || closed) return;
       review();
+      // Un puesto libre se llena enseguida con la reserva; no espera al próximo estudio.
+      if (!running && broker.ready() && hub.instruments().length && team().length < TEAM) fill(pool());
+      practise();
       if (!running && broker.ready() && Date.now() >= Math.max(nextAt(), retryAt)) void begin();
     },
     idle: () => running ?? Promise.resolve(),

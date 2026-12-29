@@ -18,7 +18,7 @@ export const post = <T = unknown>(url: string, body?: unknown) => api<T>("POST",
 export const put = <T = unknown>(url: string, body: unknown) => api<T>("PUT", url, body);
 
 // ---------- recursos compartidos que se actualizan solos ----------
-export type Topic = "estado" | "mercado" | "ordenes" | "senales" | "estrategias" | "avisos" | "ia" | "noticias" | "auditoria" | "laboratorio";
+export type Topic = "estado" | "mercado" | "ordenes" | "senales" | "estrategias" | "avisos" | "ia" | "noticias" | "auditoria" | "laboratorio" | "tendencia";
 type Snapshot = { data: unknown; error: string | null; loading: boolean };
 type Resource = { snap: Snapshot; topics: Topic[]; subs: Set<() => void>; busy: boolean; again: boolean };
 const resources = new Map<string, Resource>();

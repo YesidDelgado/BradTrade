@@ -1,4 +1,4 @@
-import { FlaskRound, Play, Power, Search } from "lucide-react";
+import { Bot, Play, Power, Search } from "lucide-react";
 import { useState } from "react";
 import { breakevenFor } from "../../../shared/stats.ts";
 import { STRATEGIES } from "../../../shared/strategies.ts";
@@ -29,7 +29,7 @@ export function Resume() {
 }
 
 /** Enciende todo en un paso y avisa qué apagó. */
-export function StartLab({ label = "Encender laboratorio" }: { label?: string }) {
+export function StartLab({ label = "Encender robot" }: { label?: string }) {
   const toast = useToast();
   return (
     <ActionButton
@@ -54,6 +54,8 @@ export function Trials({ list, needed }: { list: LabTrial[]; needed: number }) {
               <div className="row wrap">
                 <strong>{t.name}</strong>
                 <Tag tone={TRIAL[t.status][1]}>{TRIAL[t.status][0]}</Tag>
+                {t.status === "en-prueba" && t.study.practice && <Tag tone="warn" title="Opera seguido para ver resultados; en el historial pierde un poco">Práctica</Tag>}
+                {t.status === "en-prueba" && !t.study.practice && (t.study.passed ? <Tag tone="up" title="Ganó en los tres tramos del historial">Pasó el examen</Tag> : <Tag title="Ganó en los tres tramos del historial, aunque la suerte podría explicarlo">Ganó en el historial</Tag>)}
                 {t.origin === "ia" && <Tag title="La propuso la IA; la medición decidió">Idea de la IA</Tag>}
               </div>
               <p className="hint">{t.status === "retirada" ? t.reason + (t.endedAt ? " Retirada " + ago(t.endedAt) + "." : "") : ruleLine(t.rule)}</p>
@@ -88,8 +90,8 @@ export function Laboratorio() {
   const st = lab.study;
   return (
     <Page
-      title="Laboratorio"
-      note="Mide reglas con meses de precios de IQ Option, pone a operar en DEMO las que pasan y retira las que fallan. Trabaja solo y nunca usa la cuenta REAL."
+      title="Reglas y diario"
+      note="Solo opera reglas que ganaron en el historial, y cambia la que falla. Siempre en DEMO."
       actions={
         <>
           <ActionButton icon={<Search />} disabled={!!lab.working} action={() => post("/api/laboratorio/estudiar")}>
@@ -105,7 +107,7 @@ export function Laboratorio() {
         </>
       }
     >
-      {s.env === "real" && <Banner tone="warn">Estás viendo REAL. El laboratorio espera a que vuelvas a DEMO.</Banner>}
+      {s.env === "real" && <Banner tone="warn">Estás viendo REAL. El robot autónomo espera a que vuelvas a DEMO.</Banner>}
       {s.env === "demo" && lab.activity.state === "detenido" && s.robot.status !== "emergencia" && (
         <Banner tone="warn" action={s.robot.status === "pausado" || s.robot.status === "detenido" ? <Resume /> : undefined}>
           {lab.activity.text}
@@ -115,7 +117,7 @@ export function Laboratorio() {
       {lab.working && (
         <Card className="hot">
           <div className="row">
-            <FlaskRound />
+            <Bot />
             <span className="grow">{lab.working.text}</span>
             {!!lab.working.total && (
               <span className="num">
@@ -128,15 +130,15 @@ export function Laboratorio() {
       )}
       <div className="stats">
         <Stat label="Ahora" value={ACTIVITY[lab.activity.state][0]} tone={ACTIVITY[lab.activity.state][1]} note={lab.activity.text + until(lab.activity)} />
-        <Stat label="Reglas medidas" value={lab.totals.tested.toLocaleString("es-CO")} note={(lab.totals.studies === 1 ? "En 1 estudio" : "En " + lab.totals.studies + " estudios") + (lab.on && !lab.working && lab.nextStudyAt ? ". Próximo: " + dt(lab.nextStudyAt) : "")} />
-        <Stat label="Pasaron a DEMO" value={lab.totals.trials} />
+        <Stat label="Reglas medidas" value={lab.totals.tested.toLocaleString("es-CO")} note={(lab.totals.studies === 1 ? "En 1 estudio" : "En " + lab.totals.studies + " estudios") + (lab.on && !lab.working && lab.nextStudyAt ? ". Próximo: " + (Date.parse(lab.nextStudyAt) <= Date.now() + 60_000 ? "en un momento" : dt(lab.nextStudyAt)) : "")} />
+        <Stat label="Reglas probadas en DEMO" value={lab.totals.trials} />
         <Stat label="Retiradas" value={lab.totals.retired} />
         <Stat label="Consultas a la IA" value={lab.ai.today + " de " + lab.ai.perDay} note={lab.ai.ready ? "En 24 horas" : "Sin IA conectada: estudia igual"} />
       </div>
       <div className="cols side">
         <div className="stack">
-          <Card title="A prueba en DEMO" note={"Se decide con " + lab.needed + " operaciones. A la derecha: ganancia, operaciones y acierto frente al que necesita para no perder."}>
-            {active.length ? <Trials list={active} needed={lab.needed} /> : <p className="hint">{lab.on ? "Ninguna regla ha pasado el examen todavía. Mientras tanto no se opera: eso también cuida tu saldo." : "Enciende el laboratorio para empezar."}</p>}
+          <Card title="Su equipo" note={"Las reglas que operan ahora en DEMO. Cada una se decide con " + lab.needed + " operaciones; la que falla se cambia por otra. A la derecha: ganancia, operaciones y acierto frente al que necesita para no perder."}>
+            {active.length ? <Trials list={active} needed={lab.needed} /> : <p className="hint">{lab.on ? "Ninguna regla opera todavía: el robot sigue midiendo." : "Enciende el robot para empezar."}</p>}
           </Card>
           {st && (
             <Card title="Último estudio" note={st.tested + " reglas en " + st.instruments.length + " mercados, del " + day(st.from) + " al " + day(st.to) + ". Medido " + ago(st.at) + "." + (st.exams ? " Reglas examinadas hasta hoy: " + st.exams + "; a más intentos, más se exige." : "")}>

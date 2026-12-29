@@ -32,7 +32,7 @@ export function createHub(deps: { db: Db; bus: Bus; env(): Env; brokers: Record<
   const broker = (): BrokerConnector | null => (brokers[deps.env()].ready() ? brokers[deps.env()] : ([brokers.demo, brokers.real].find((b) => b.ready()) ?? null));
   function feedOf(id: string): MarketFeed {
     if (id.startsWith("pub:")) {
-      if (!publicFeed.ready()) throw new AppError("Los datos públicos están apagados en Configuración.", 409);
+      if (!publicFeed.ready()) throw new AppError("Los datos públicos están apagados en Ajustes, Aplicación.", 409);
       return publicFeed;
     }
     const b = broker();

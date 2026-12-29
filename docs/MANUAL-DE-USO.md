@@ -5,31 +5,49 @@
 **Inicio** te dice siempre qué sigue. En orden:
 
 1. **Conectar.** Se abre una ventana aparte de Chrome o Edge. Entra con tu cuenta; la ventana se cierra sola. BradTrade no ve tu contraseña.
-2. **Encender laboratorio.** Desde ahí trabaja solo. Si tenías estrategias activas en DEMO, las apaga y te avisa.
-3. **Mirar.** En **Laboratorio** ves qué midió, qué está probando y por qué retiró algo.
+2. **Encender robot.** Desde ahí trabaja solo. Si tenías estrategias activas en DEMO, las apaga y te avisa.
+3. **Mirar.** En la misma pantalla ves el resultado, los mercados en tendencia, lo que decide la IA y las operaciones.
 
 ![Inicio](assets/inicio.png)
 
-Si pulsaste **Parar todo**, nada opera hasta que pulses **Rearmar y seguir** en el aviso rojo. Para una pausa corta usa **Pausar**.
+Si pulsaste **Parar todo**, nada opera hasta que pulses **Rearmar y seguir** en el aviso rojo. Para dejar de operar sin alarma, usa **Apagar robot**.
 
-## Laboratorio
+## Mercados en tendencia
 
-Repite este ciclo mientras BradTrade esté abierto:
+En **Mercados** están los pares principales, primero los que tienen tendencia y están más cerca de una entrada. No tienes que hacer nada: el robot mira lo mismo.
 
-1. **Estudia.** Mide unas 200 reglas con casi 10 meses de precios de 21 pares, solo en las horas en que IQ Option vende esas opciones. Tarda varios minutos; la primera vez, más, porque descarga el historial.
-2. **Filtra.** Elige con la primera mitad del historial y exige ganar también en los dos cuartos siguientes, que no se usaron para elegir. Además pide más fuerza cuantas más reglas haya examinado, porque a más intentos, más fácil es acertar por suerte. Las que ya están a prueba también se examinan: si pierden con todo el historial, se retiran.
-3. **Prueba en DEMO.** Hasta 3 reglas a la vez, con el monto y los límites de riesgo de DEMO.
-4. **Decide.** Retira una regla si pierde con claridad tras 20 operaciones, si acumula una pérdida de 12 montos o si no gana al llegar a 100. Solo la marca **Con evidencia** si el acierto supera el equilibrio con margen.
+- **Sube**, **Baja** o **Sin tendencia** es la tendencia de fondo. Al lado, la de 5 minutos, 15 minutos y 1 hora.
+- **Qué espera el robot:** casi siempre, un retroceso. La barra dice cuánto falta.
+- Pulsa un par para ver su canal, soporte, resistencia y patrones.
 
-Estudia una vez al día. Arriba dice qué hace **ahora**: operando, en espera o detenido, y por qué. **Pueden pasar horas, o días, sin operar.** Es lo correcto: operar sin una regla que lo justifique solo gasta saldo.
+## Cómo trabaja el robot
 
-Pasar el estudio no significa que la regla gane: al medir cientos, alguna pasa por suerte. Por eso existe la prueba en DEMO.
+1. **Estudia.** Cada 30 minutos mide unas 230 reglas con casi 10 meses de precios de 27 pares. La primera vez tarda más, porque descarga el historial.
+2. **Elige.** Solo opera, como máximo, 4 reglas que ganaron en los tres tramos del historial por separado. Si ninguna gana, no opera y sigue buscando.
+3. **Espera la entrada.** Su regla principal busca una tendencia de fondo y un retroceso que ya se salió del canal; entra a favor de la tendencia. Dura 15 o 30 minutos.
+4. **Consulta a la IA.** Recibe la tendencia, el canal, los niveles, los patrones y las noticias, y aprueba o descarta con su motivo. Si no responde en 7 segundos, decide la regla.
+5. **Opera en DEMO** con el monto y los límites de riesgo de DEMO.
+6. **Cambia lo que falla.** Retira una regla si pierde con claridad tras 20 operaciones, si acumula una pérdida de 12 montos, si no gana al llegar a 100 o si deja de ganar en el historial.
 
-La IA puede sugerir reglas, con un tope de consultas al día. Con 0 no la usa. En REAL el laboratorio no hace nada.
+**Ganar en el historial no asegura ganar.** Con tantas reglas medidas, alguna gana por suerte. Por eso el robot opera solo en DEMO y no marca una regla **Con evidencia** hasta que lo demuestre con 100 operaciones.
+
+**Cuántas y cuándo:** unas 6 al día en promedio, y habrá días sin ninguna. Casi 9 de cada 10 entradas salen entre 1 a. m. y 11 a. m. de Colombia, así que conviene dejar el equipo encendido en la noche, sin suspenderse. Solo puede entrar en punto, y cuarto, y media y menos cuarto. Operar más seguido, en 1 o 5 minutos, perdió en todas las mediciones.
+
+### Operar seguido (práctica)
+
+Viene encendido y se apaga en **Inicio**. Son dos reglas poco exigentes, una en los retrocesos de una tendencia y otra cuando el precio se aleja de su media, en opciones de 15 minutos. Entre las dos opera varias veces por hora para que veas el robot en acción. **No tiene ventaja:** en el historial acertó 50 % y necesita 53,5 %. Con 1 USD por operación, eso son unos 6 USD ficticios de pérdida al día. Aquí la IA opina y ordena las entradas, pero no las frena. En **Cómo va cada regla** ves sus resultados separados de los de la regla principal, que siempre tiene prioridad.
+
+El detalle está en **Ajustes → Reglas y diario**. Mientras estudia, BradTrade usa cerca de 1 GB de memoria.
+
+### A qué horas opera
+
+IQ Option vende los pares reales de lunes a viernes, más o menos de 9 p. m. a 2:30 p. m., hora de Colombia. En las demás horas y los fines de semana espera, y dice cuándo abren. **Nunca opera OTC**: su precio lo pone el propio bróker. También se queda quieto si se cae la conexión, si se llega a un límite de riesgo o cerca de una noticia fuerte.
+
+La IA también sugiere reglas para estudiar, con un tope de consultas al día. En REAL el robot no aprende ni cambia reglas.
 
 ### Otros mercados
 
-Una vez por semana, o cuando pulses **Estudiar**, mide las mismas familias de reglas en forex, cripto, acciones, índices y materias primas, con operaciones de un día a un mes. Ahí no hay pago fijo: se gana lo que se mueva el precio, menos lo que cobra IQ Option.
+En **Ajustes → Reglas y diario**. Una vez por semana, o cuando pulses **Estudiar**, mide las mismas familias de reglas en forex, cripto, acciones, índices y materias primas, con operaciones de un día a un mes. Ahí no hay pago fijo: se gana lo que se mueva el precio, menos lo que cobra IQ Option.
 
 - **Entrar y salir** y **Mantener un año** son los costos, sobre lo invertido.
 - **Antes de costos** y **Después** son la media por operación. Si la primera está cerca de cero, la regla no tiene ventaja; si la segunda es negativa, además cuesta dinero.
@@ -37,15 +55,19 @@ Una vez por semana, o cuando pulses **Estudiar**, mide las mismas familias de re
 
 **Es solo un estudio.** BradTrade no opera esos mercados.
 
+## Simulador de Bitcoin
+
+En **Ajustes → Simulador de Bitcoin**. Compra Bitcoin y Ethereum cuando su precio supera sus promedios de 20, 50, 100 y 200 días, y se pasa a dólares cuando cae. Decide una vez al día, a las 7 p. m. de Colombia. El dinero es simulado, los precios son reales y no se conecta a ninguna cuenta.
+
 ## Operaciones en Excel
 
 En **Operaciones**, **Exportar a Excel** descarga todas las órdenes de la cuenta elegida. El archivo se abre con doble clic.
 
 ## Operar a mano
 
-En **Más herramientas → Terminal**, elige un instrumento, un monto pequeño y pulsa **Compra** o **Venta**. Verás la revisión de riesgo antes de enviar. Con una operación cerrada, esa modalidad queda comprobada.
+En **Ajustes → Operar a mano**, elige un instrumento, un monto pequeño y pulsa **Compra** o **Venta**. Verás la revisión de riesgo antes de enviar. Con una operación cerrada, esa modalidad queda comprobada.
 
-![Terminal](assets/terminal.png)
+![Operar a mano](assets/terminal.png)
 
 ## Elegir una estrategia
 
@@ -59,7 +81,7 @@ En **Pruebas históricas**, elige estrategia e instrumento y pulsa **Probar**. M
 
 ## Robot con tus estrategias
 
-El laboratorio ya maneja el robot en DEMO. Para usar tus propias reglas, apágalo; luego activa una estrategia en DEMO, elige el modo e inicia el robot.
+En DEMO el robot ya elige sus reglas. Para usar solo las tuyas, apágalo en **Inicio**; luego, en **Ajustes → Señales y modo**, activa una estrategia en DEMO, elige el modo e inicia el robot.
 
 | Modo | Qué hace |
 | --- | --- |
@@ -78,7 +100,7 @@ BradTrade abre siempre en DEMO. Para operar en REAL hacen falta todos estos paso
 2. Cambiar el entorno a REAL y escribir `OPERAR EN REAL`.
 3. Guardar los límites de REAL.
 4. Tener la modalidad comprobada en DEMO.
-5. En **Cuentas**, habilitar la ejecución REAL con la misma frase.
+5. En **Ajustes → Cuentas**, habilitar la ejecución REAL con la misma frase.
 6. Para el robot: autorizar una versión de la estrategia y activarla en REAL.
 
 Se vuelve a bloquear al cerrar BradTrade, al cambiar de cuenta y con la parada de emergencia.
@@ -89,11 +111,11 @@ Si IQ Option no responde, la operación queda **sin confirmar**: no se repite y 
 
 ## IA y agentes
 
-Opcional. En **Proveedores de IA** escribe tu clave y elige un modelo ágil y uno potente. Luego, en **Agentes**, haz preguntas o pide informes. Ninguno ejecuta: el Execution Agent puede dejar una propuesta si le das ese permiso, y siempre la apruebas tú. Con el veto activado, la IA puede frenar una orden automática; si no responde a tiempo, deciden las reglas.
+Opcional. En **Ajustes → Inteligencia artificial** escribe tu clave y elige un modelo ágil y uno potente. Luego, en **Ajustes → Preguntar a la IA**, haz preguntas o pide informes. Ninguno ejecuta: el Execution Agent puede dejar una propuesta si le das ese permiso, y siempre la apruebas tú. Las señales del robot las revisa siempre; las de tus estrategias, solo si lo activas en **Señales y modo**.
 
 ## Avisos
 
-Siempre quedan en **Avisos**. Para recibirlos fuera, configura Telegram, Google Chat o correo y pulsa **Probar**.
+Siempre quedan en la campana y en **Ajustes → Avisos**. Para recibirlos fuera, configura Telegram, Google Chat o correo y pulsa **Probar**.
 
 - **Resumen diario:** llega a las 8 p. m., hora de Colombia, o a la que elijas. Si BradTrade estaba cerrado a esa hora, llega al abrirlo.
 - **Interrupciones:** si el robot estaba en marcha y BradTrade se detuvo más de 10 minutos, al volver te dice desde cuándo y hasta cuándo.

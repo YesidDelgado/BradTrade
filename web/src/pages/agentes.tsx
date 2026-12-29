@@ -18,7 +18,7 @@ export function Agentes() {
   const [run, setRun] = useState<AiRun | null>(null);
   const name = (id: string) => r.data?.find((a) => a.id === id)?.name ?? id;
   return (
-    <Page title="Agentes" note="Leen datos ya calculados por BradTrade y los explican. Ninguno ve tus claves, cambia límites ni envía órdenes.">
+    <Page title="Preguntar a la IA" note="Leen datos ya calculados por BradTrade y los explican. Ninguno ve tus claves, cambia límites ni envía órdenes.">
       {!s.ai.ready && <Banner action={<Button onClick={() => go("ia")}>Conectar una IA</Button>}>Los agentes necesitan un proveedor de IA. El robot funciona sin ellos.</Banner>}
       <Card title="Preguntar" note="El supervisor elige qué agente responde.">
         <textarea aria-label="Pregunta" placeholder="Por ejemplo: ¿qué instrumentos tienen la tendencia más clara ahora?" value={q} maxLength={2000} onChange={(e) => setQ(e.target.value)} />

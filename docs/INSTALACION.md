@@ -85,7 +85,7 @@ npm start
 
 ## Desinstalar
 
-1. En **Conector IQ Option**, desconecta tus sesiones.
+1. En **Ajustes → IQ Option**, desconecta tus sesiones.
 2. Cierra BradTrade.
 3. Borra la carpeta `BradTrade` y, si no quieres conservar tu historial, también `.bradtrade` en tu carpeta de usuario.
 4. Borra la entrada `bradtrade` del llavero del sistema (en Windows, *Administrador de credenciales*).
@@ -99,7 +99,7 @@ npm start
 | Error de sintaxis o de `node:sqlite` al iniciar | Tu Node.js es anterior a 22.18. Actualízalo |
 | El navegador pide abrir BradTrade con `npm start` | Ábrelo otra vez así: cada navegador necesita la llave que entrega el inicio |
 | No se abre la ventana de inicio de sesión | Instala Chrome o Edge, indica su ruta en `BRADTRADE_BROWSER` o usa **Pegar sesión** |
-| La sesión de IQ Option venció | Vuelve a iniciar sesión en **Conector IQ Option** |
+| La sesión de IQ Option venció | Vuelve a iniciar sesión en **Ajustes → IQ Option** |
 | "No se pudo usar el llavero del sistema" | Activa el llavero o define `BRADTRADE_MASTER_KEY`. Guárdala bien: sin ella no se abren los datos cifrados |
 | "Falta la clave maestra en el llavero" | Se borró la entrada `bradtrade` del llavero. Lo cifrado no se puede recuperar: cambia el nombre de la carpeta de datos y empieza de nuevo |
 

@@ -11,7 +11,7 @@ export function Auditoria() {
   const [q, setQ] = useState("");
   const list = (r.data ?? []).filter((x) => (!actor || x.actor === actor) && (x.action + " " + x.detail).toLowerCase().includes(q.toLowerCase()));
   return (
-    <Page title="Auditoría" note="Quién hizo qué y cuándo: cambios de cuenta, límites, versiones, órdenes y respuestas de la IA. No se puede editar desde BradTrade.">
+    <Page title="Registro" note="Quién hizo qué y cuándo: cambios de cuenta, límites, versiones, órdenes y respuestas de la IA. No se puede editar desde BradTrade.">
       <Wait r={r} />
       <div className="row wrap">
         <input className="auto" type="search" placeholder="Buscar" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} />

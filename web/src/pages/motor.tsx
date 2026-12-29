@@ -21,7 +21,7 @@ export function Motor() {
   const fail = (e: unknown) => toast(errText(e), "error");
   return (
     <Page
-      title="Robot"
+      title="Señales y modo"
       note="Trabaja en el servidor: sigue aunque cierres esta página y aunque la IA no responda. Evalúa cada estrategia una vez por vela cerrada."
       actions={
         r.status === "emergencia" ? null : (
@@ -52,7 +52,7 @@ export function Motor() {
       </div>
       {r.message && <Banner tone="warn">{r.message}</Banner>}
       {!active.length && (
-        <Banner action={<Button onClick={() => go("estrategias")}>Ir a Estrategias</Button>}>No hay estrategias activas en {envName(s.env)}. Pruébalas con datos históricos antes de activarlas.</Banner>
+        <Banner action={<Button onClick={() => go("estrategias")}>Ir a Estrategias propias</Button>}>No hay estrategias activas en {envName(s.env)}. Pruébalas con datos históricos antes de activarlas.</Banner>
       )}
       <Card title="Autonomía" note="Ningún modo salta las reglas de riesgo.">
         <div className="modes" role="radiogroup" aria-label="Autonomía">
@@ -68,7 +68,7 @@ export function Motor() {
             Este modo no opera hasta que elijas estrategias e instrumentos autorizados.
           </Banner>
         )}
-        <Switch checked={s.settings.aiVeto} onChange={(aiVeto) => void put("/api/ajustes", { ...s.settings, aiVeto }).catch(fail)} label="Consultar a la IA antes de cada orden automática" hint={s.ai.ready ? "Solo puede vetar. Si no responde en 5 s, deciden las reglas." : "Necesita un proveedor de IA conectado. Sin él, no cambia nada."} />
+        <Switch checked={s.settings.aiVeto} onChange={(aiVeto) => void put("/api/ajustes", { ...s.settings, aiVeto }).catch(fail)} label="Consultar a la IA también en tus estrategias" hint={s.ai.ready ? "Las señales del robot las revisa siempre. Solo puede descartar; si no responde en 7 s, decide la regla." : "Necesita un proveedor de IA conectado. Sin él, no cambia nada."} />
       </Card>
       <Card title="Por aprobar" className={s.counts.proposals ? "hot" : ""}>
         <Proposals orders={orders} />

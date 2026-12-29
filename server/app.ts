@@ -8,7 +8,7 @@ import { z } from "zod";
 import { atr, fibonacci, levels, pivots } from "../shared/indicators.ts";
 import { candlePatterns, structure } from "../shared/patterns.ts";
 import { breakevenFor } from "../shared/stats.ts";
-import { KINDS } from "../shared/strategies.ts";
+import { KINDS, STRATEGIES } from "../shared/strategies.ts";
 import { OPTION_KINDS, type AgentConfig, type AiConfig, type AppState, type BacktestInput, type BacktestResult, type ChannelId, type Env, type LabState, type NoticeKind, type RiskConfig, type Settings, type StrategyInput, type Timeframe } from "../shared/types.ts";
 import { createAccount } from "./account.ts";
 import { AGENT_IDS, createAgents } from "./ai/agents.ts";
@@ -28,6 +28,7 @@ import { sessions } from "./market/calendar.ts";
 import { createHub } from "./market/hub.ts";
 import { createLab } from "./lab/lab.ts";
 import { createNews } from "./market/news.ts";
+import { createRadar } from "./market/radar.ts";
 import { CHANNELS, createNotices } from "./notices.ts";
 import { ordersCsv } from "./export.ts";
 import { createSurvey } from "./lab/survey.ts";
@@ -35,6 +36,7 @@ import { performance } from "./performance.ts";
 import { createPulse } from "./pulse.ts";
 import { createSummary } from "./summary.ts";
 import { createTelegram } from "./telegram.ts";
+import { createTrend } from "./trend.ts";
 import { backtest, optimize } from "./quant/backtest.ts";
 import { createScanner } from "./quant/scanner.ts";
 import { createRobot } from "./robot.ts";
@@ -109,11 +111,24 @@ export async function createApp(config: Config, options: AppOptions = {}) {
   const scanner = createScanner({ db, bus, hub, notices, settings: db.settings });
   const ai = createAi(db, secrets, bus);
   const backup = createBackup(config.dataDir, db);
-  const agents = createAgents({ db, bus, ai, hub, scanner, news, strategies, risk, account, notices, engine: () => engine, robot: () => robot, performance: (env) => performance(db, engine, env) });
-  const robot = createRobot({ db, bus, notices, hub, risk, account, strategies, engine: () => engine, maxInstruments: () => db.settings().scanMax, labOn: () => lab.on(), veto: agents.veto, vetoOn: () => db.settings().aiVeto && ai.summary().ready > 0 });
+  const agents = createAgents({ db, bus, ai, hub, scanner, news, strategies, risk, account, notices, engine: () => engine, robot: () => robot, performance: (env) => performance(db, engine, env), brief: (id) => radar.brief(id), situation: () => {
+    const env = account.env();
+    const r = robot.state(env);
+    const l = lab.state();
+    const m = radar.state();
+    return {
+      hora: now(), cuenta: env, estado: r.status, modo: r.mode, haciendo: l.activity.text, abrenLosMercados: m.opensAt, ultimaRevision: r.lastCycleAt, velasRevisadas: r.evaluated,
+      reglas: l.trials.filter((t) => t.status !== "retirada").map((t) => ({ nombre: t.name, idea: STRATEGIES[t.rule.kind].about, duraMinutos: (t.rule.timeframe * t.rule.holdCandles) / 60, operaciones: t.live.trades, neto: t.live.net })),
+      paresAbiertos: m.open, masCercaDeEntrar: m.rows.filter((x) => x.open && x.reading?.near != null).slice(0, 5).map((x) => ({ par: x.symbol, tendencia: x.reading!.trend, haria: x.reading!.direction === "alza" ? "comprar" : "vender", cercaniaPct: Math.round(x.reading!.near! * 100) })),
+      ultimasSenales: robot.signals(env, 5).map((s) => ({ hora: s.createdAt, par: s.symbol, direccion: s.direction, quePaso: s.outcome })), usadoHoy: risk.usage(env), limiteAlcanzado: risk.reached(env), frecuenciaNormal: (l.practice ? "La práctica opera varias veces por hora, sin ventaja medida, solo para ver resultados. " : "") + "La regla principal da unas 6 operaciones al día en promedio. Casi 9 de cada 10 salen entre 1 a. m. y 11 a. m. de Colombia; después hay muy pocas. Puede haber días sin ninguna.",
+    };
+  } });
+  const robot = createRobot({ db, bus, notices, hub, risk, account, strategies, engine: () => engine, maxInstruments: () => db.settings().scanMax, labOn: () => lab.on(), isPractice: (id) => lab.isPractice(id), advise: agents.advise, aiReady: () => ai.summary().ready > 0, vetoOn: () => db.settings().aiVeto });
+  const radar = createRadar({ db, bus, hub, news, ai, record: () => robot.record(), on: () => lab.on() && account.env() === "demo" });
   const lab = createLab({ db, bus, hub, ai, account, strategies, notices, risk, broker: brokers.demo, robot: () => robot, candles: options.labCandles });
   const engine = createEngine({ db, bus, notices, hub, risk, news, account, brokers, mode: robot.mode });
   const survey = createSurvey({ db, bus, hub, notices, broker: brokers.demo, on: () => lab.on() && account.env() === "demo", candles: options.surveyCandles });
+  const trend = createTrend({ db, bus, notices, feed: publicFeed, enabled: () => db.settings().publicData });
   const pulse = createPulse({ db, notices, busy: () => robot.state(account.env()).status === "activo" });
   const summary = createSummary({ db, notices, lab, pulse, brokers });
   const telegram = createTelegram({ db, secrets, notices, endpoints: config.endpoints, status: () => statusText(), summary: () => summary.build(), stopped: () => engine.emergency(), stop: () => robot.kill() });
@@ -179,9 +194,12 @@ export async function createApp(config: Config, options: AppOptions = {}) {
         scanner.tick();
         agents.tick();
         lab.tick();
+        trend.tick();
+        radar.tick();
         if (!lab.busy()) survey.tick();
       }
       if (beats % 20 === 0) {
+        void robot.settle();
         news.tick();
         marketAlerts();
         backup.daily();
@@ -431,9 +449,28 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     lab.configure(parse(z.object({ aiPerDay: z.number().int().min(0).max(100) }), req.body).aiPerDay);
     return labState();
   });
+  app.put("/api/laboratorio/practica", async (req) => {
+    lab.setPractice(parse(z.object({ on: z.boolean() }), req.body).on);
+    return labState();
+  });
   app.post("/api/laboratorio/mercados", async () => {
     survey.studyNow();
     return { ok: true };
+  });
+  app.get("/api/mercados", async () => radar.state());
+  // ---------- robot de tendencia (dinero simulado) ----------
+  app.get("/api/tendencia", async () => trend.state());
+  app.post("/api/tendencia/encender", async (req) => {
+    await trend.start(parse(z.object({ amount: z.number().min(50).max(1_000_000).default(1000) }), req.body).amount);
+    return trend.state();
+  });
+  app.post("/api/tendencia/pausar", async () => {
+    trend.pause();
+    return trend.state();
+  });
+  app.post("/api/tendencia/reiniciar", async () => {
+    trend.reset();
+    return trend.state();
   });
   // ---------- estrategias y pruebas ----------
   app.get("/api/estrategias", async () => strategies.list());
@@ -571,9 +608,9 @@ export async function createApp(config: Config, options: AppOptions = {}) {
     return reply.code(303).header("location", "/").send(); // la llave no queda en la barra de direcciones
   });
   if (existsSync(path.join(DIST, "index.html"))) {
-    const index = readFileSync(path.join(DIST, "index.html"), "utf8");
-    await app.register(fastifyStatic, { root: DIST, index: false, wildcard: false });
-    const page = (reply: FastifyReply) => reply.header("cache-control", "no-store").type("text/html; charset=utf-8").send(index);
+    // Se leen al pedirlos: si la interfaz se recompila con BradTrade abierto, la página no queda en blanco.
+    await app.register(fastifyStatic, { root: DIST, index: false });
+    const page = (reply: FastifyReply) => reply.header("cache-control", "no-store").type("text/html; charset=utf-8").send(readFileSync(path.join(DIST, "index.html"), "utf8"));
     app.get("/", (_req, reply) => page(reply));
     app.setNotFoundHandler((req, reply) => (req.url.startsWith("/api/") || req.method !== "GET" ? reply.code(404).send({ error: "Ruta no encontrada." }) : page(reply)));
   }
@@ -586,7 +623,7 @@ export async function createApp(config: Config, options: AppOptions = {}) {
       hub.close();
       notices.close();
       pulse.close();
-      await Promise.all([telegram.close(), survey.close(), robot.idle(), scanner.idle(), news.idle(), agents.close(), lab.close(), engine.idle()]);
+      await Promise.all([telegram.close(), survey.close(), robot.idle(), scanner.idle(), news.idle(), agents.close(), lab.close(), trend.close(), radar.close(), engine.idle()]);
       await Promise.all([brokers.demo.close(), brokers.real.close(), publicFeed.close()]);
       for (const r of live) r.raw.end();
       await app.close();

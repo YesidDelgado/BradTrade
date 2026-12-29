@@ -6,6 +6,7 @@
  */
 import { openHours } from "../../shared/options.ts";
 import { aggregate } from "../../shared/indicators.ts";
+import { RULE } from "../../shared/market.ts";
 import { breakevenFor, strengthNeeded } from "../../shared/stats.ts";
 import { checkParams, KINDS, STRATEGIES } from "../../shared/strategies.ts";
 import type { BacktestTrade, Candle, LabCandidate, LabRule, LabSegment, LabStudy, OptionKind } from "../../shared/types.ts";
@@ -14,9 +15,15 @@ import { grid, simulate } from "../quant/backtest.ts";
 /** Pago y franjas en que el bróker vende la modalidad. */
 export type Offer = { payout: number; schedule: [number, number][] };
 export type Series = { id: string; symbol: string; candles: Candle[]; offers: Partial<Record<OptionKind, Offer>> };
+/** Con menos de una operación al día, una regla tardaría meses en decir algo. */
+const PER_DAY = 1;
+const PROMISING = 12;
 export type Idea = { rule: LabRule; origin: LabCandidate["origin"] };
 /** Regla que ya está a prueba, con los mercados en que opera: se vuelve a medir con todo el historial. */
 export type Again = { rule: LabRule; ids: string[] };
+
+/** Tope de memoria del hilo que estudia. Sin él, Node deja crecer los restos hasta 1,5 GB en cada estudio; si no alcanzara, falla el estudio y no el robot. */
+export const STUDY_MEMORY = { maxOldGenerationSizeMb: 600 };
 
 /** Las velas viajan al otro hilo como números seguidos: copiar millones de objetos frenaría al robot. */
 export type PackedOf<T> = Omit<T, "candles"> & { data: Float64Array<ArrayBuffer> };
@@ -36,8 +43,8 @@ export function unpack<T>({ data, ...s }: PackedOf<T>): Omit<PackedOf<T>, "data"
 export const HORIZONS: Pick<LabRule, "timeframe" | "holdCandles" | "mode">[] = [
   { timeframe: 300, holdCandles: 1, mode: "turbo" },
   { timeframe: 300, holdCandles: 3, mode: "binary" },
+  { timeframe: 300, holdCandles: 6, mode: "binary" },
   { timeframe: 900, holdCandles: 1, mode: "binary" },
-  { timeframe: 900, holdCandles: 4, mode: "binary" },
 ];
 const PER_KIND = 6;
 const FINALISTS = 8;
@@ -66,7 +73,43 @@ export function sample<H>(seed: number, horizons: H[]) {
     return all.flatMap(({ params }) => horizons.map((h) => ({ kind, params, ...h, minConfirm: Math.floor(next() * 3) })));
   });
 }
-export const catalogue = (seed: number): Idea[] => sample(seed, HORIZONS).map((rule) => ({ origin: "catalogo", rule }));
+/** Parámetros fuera de la cuadrícula: así cada estudio mide reglas nuevas y no da vueltas sobre las mismas. */
+function wild(kind: LabRule["kind"], next: () => number): Record<string, number> | null {
+  for (let i = 0; i < 20; i++) {
+    const raw = Object.fromEntries(
+      STRATEGIES[kind].params.map((p) => {
+        const lo = Math.max(p.min, Math.min(...p.grid) * 0.6);
+        const hi = Math.min(p.max, Math.max(...p.grid) * 1.5);
+        return [p.key, Math.min(p.max, Math.max(p.min, Number((Math.round((lo + next() * (hi - lo)) / p.step) * p.step).toFixed(4))))];
+      }),
+    );
+    const { params, problem } = checkParams(kind, raw);
+    if (!problem) return params;
+  }
+  return null;
+}
+/** Mitad de la cuadrícula y mitad con parámetros nuevos. */
+export function catalogue(seed: number): Idea[] {
+  const next = random(seed * 7919 + 17);
+  const known = sample(seed, HORIZONS).map((r, i) => ((Math.floor(i / HORIZONS.length) % PER_KIND) % 2 ? null : r)).filter((r) => r !== null);
+  const fresh = KINDS.flatMap((kind) =>
+    Array.from({ length: PER_KIND / 2 }, () => wild(kind, next)).flatMap((params) => (params ? HORIZONS.map((h): LabRule => ({ kind, params, ...h, minConfirm: Math.floor(next() * 3) })) : [])),
+  );
+  return [...known, ...fresh].map((rule) => ({ origin: "catalogo", rule }));
+}
+/**
+ * Punto de partida: salió de medir más de 400 combinaciones de tendencia, líneas, patrones y agotamiento el 29 de diciembre de 2026.
+ * Ganó por poco en los tres tramos, y con tantos intentos la suerte podría explicarlo. Entra al estudio como cualquier otra: si deja de ganar en el historial, no opera.
+ */
+export const CORE: Idea = { origin: "catalogo", rule: { kind: "agotamiento", params: RULE, timeframe: 300, holdCandles: 6, mode: "binary", minConfirm: 0 } };
+/**
+ * Práctica: dos entradas poco exigentes, retrocesos en una tendencia y precios lejos de su media, para que haya operaciones varias veces por hora.
+ * Juntas acertaron 50 % en diez meses y necesitaban 53,5 %: pierden un poco. Existen porque la persona pidió ver operar al robot en DEMO.
+ */
+const practice = (kind: LabRule["kind"], params: LabRule["params"]): LabCandidate => ({ origin: "catalogo", rule: { kind, params, timeframe: 300, holdCandles: 3, mode: "binary", minConfirm: 0 }, fit: segment([]), check: segment([]), final: segment([]), passed: false, verdict: "Opera seguido para ver resultados. En el historial pierde un poco.", practice: true });
+export const PRACTICE = [practice("agotamiento", { ...RULE, desviaciones: 1.5 }), practice("reversion", { periodo: 20, desv: 1.5 })];
+/** Ganó en los tres tramos del historial por separado. No es una prueba de ventaja, pero lo que no llega aquí no opera. */
+export const steady = (c: Pick<LabCandidate, "fit" | "check" | "final">) => wins(c.fit, MIN_FIT) && wins(c.check, MIN_AFTER) && wins(c.final, MIN_AFTER);
 /** Una idea de fuera solo entra si es una regla conocida, con parámetros válidos y una duración que existe. */
 export function validIdea(raw: { kind: string; params: Record<string, number>; horizon: number; minConfirm: number }): LabRule | null {
   const kind = KINDS.find((k) => k === raw.kind);
@@ -140,6 +183,7 @@ export function study(series: Series[], ideas: Idea[], onStep: (done: number, to
   /** Comprobación y tramo final juntos: su fuerza y los días que abarca. */
   const later = new Map<LabRule, { t: number; days: number }>();
   const families = new Map<string, { trades: number; net: number }>();
+  const whole = new Map<LabCandidate, LabSegment>();
   for (const [n, idea] of ideas.entries()) {
     const id = signature(idea.rule);
     if (seen.has(id)) continue;
@@ -151,7 +195,9 @@ export function study(series: Series[], ideas: Idea[], onStep: (done: number, to
     families.set(r.kind, { trades: f.trades + all.trades, net: f.net + all.net });
     const after = trades.filter((t) => t.t >= cut1);
     later.set(r, { t: segment(after).t, days: new Set(after.map((t) => Math.floor(t.t / 86_400))).size });
-    list.push({ rule: r, origin: idea.origin, fit: segment(trades.filter((t) => t.end <= cut1)), check: segment(trades.filter((t) => t.t >= cut1 && t.end <= cut2)), final: segment(trades.filter((t) => t.t >= cut2)), passed: false, verdict: "" });
+    const c: LabCandidate = { rule: r, origin: idea.origin, fit: segment(trades.filter((t) => t.end <= cut1)), check: segment(trades.filter((t) => t.t >= cut1 && t.end <= cut2)), final: segment(trades.filter((t) => t.t >= cut2)), passed: false, verdict: "" };
+    list.push(c);
+    whole.set(c, all);
     onStep(n + 1, ideas.length);
   }
   // Una operación que cruza de un tramo a otro no cuenta en ninguno de los dos: su resultado ya es del siguiente.
@@ -171,8 +217,20 @@ export function study(series: Series[], ideas: Idea[], onStep: (done: number, to
       c.verdict = "Ganó en los tres tramos y con más fuerza de la que explica la suerte. Falta verla en DEMO.";
     }
   }
+  // Las que prometen: ganaron en los tres tramos, aunque la suerte también podría explicarlo. Una por familia y duración.
+  const seat = (c: LabCandidate) => c.rule.kind + "|" + c.rule.timeframe + "|" + c.rule.holdCandles;
+  // Lo ganado en total, no por operación: una regla que casi no opera no puede ganarle el puesto a otra que rinde más.
+  const total = (c: LabCandidate) => whole.get(c)!.net;
+  const enough = (PER_DAY * (to - from)) / 86_400;
+  const taken = new Set<string>();
+  const explore = list
+    .filter((c) => !c.passed && steady(c) && whole.get(c)!.trades >= enough)
+    .sort((a, b) => total(b) - total(a))
+    .filter((c) => !taken.has(seat(c)) && taken.add(seat(c)))
+    .slice(0, PROMISING)
+    .map((c) => ({ ...c, all: whole.get(c)! }));
   return {
-    instruments: series.map((s) => s.symbol), from, to, tested: list.length, passed: best.filter((c) => c.passed).length, exams, best,
+    explore, instruments: series.map((s) => s.symbol), from, to, tested: list.length, passed: best.filter((c) => c.passed).length, exams, best,
     families: [...families].map(([k, v]) => ({ label: STRATEGIES[k as LabRule["kind"]].name, trades: v.trades, perTrade: v.trades ? Math.round((v.net / v.trades) * 1000) / 1000 : 0 })).sort((a, b) => b.perTrade - a.perTrade),
   };
 }

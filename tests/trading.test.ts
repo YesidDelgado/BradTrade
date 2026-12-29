@@ -237,7 +237,7 @@ test("cada límite de riesgo bloquea por su cuenta", async (t) => {
   await only({ days: [] }, "Horario");
   await only({ instruments: ["iq:76"] }, "Instrumento permitido");
   await only({}, "Exposición", { amount: 11 });
-  await only({ maxExposure: 1000 }, "Pérdida diaria", { amount: 21 });
+  await only({ maxExposure: 1000, maxDailyLoss: 20 }, "Pérdida diaria", { amount: 21 });
   await only({ maxExposure: 5000, maxDailyLoss: 5000 }, "Capital máximo", { amount: 1001 });
   await only({ maxExposure: 50_000, maxDailyLoss: 50_000, maxCapital: 50_000 }, "Saldo", { amount: 10_001 });
   await only({}, "Monto válido", { amount: 0.5 });
@@ -280,6 +280,8 @@ test("una operación automática exige la duración probada y no repite divisa",
   const rules = (y: object, z: object = {}) => failed({ risk: w.brad.risk.evaluate({ ...c, ...z }, { ...x, ...y }).checks });
   assert.deepEqual(rules({}), []);
   assert.deepEqual(rules({ onTime: false }), ["Duración exacta"]);
+  assert.deepEqual(rules({ instrument: { ...x.instrument!, otc: true } }), ["Sin OTC"], "el robot no opera OTC");
+  assert.deepEqual(rules({ instrument: { ...x.instrument!, otc: true } }, { strategyId: null, auto: false }), [], "a mano decide la persona");
   assert.deepEqual(rules({ onTime: false }, { strategyId: null, auto: false }), [], "a mano decide la persona");
   assert.equal((await w.order({ instrumentId: "iq:76" })).body.status, "abierta"); // GBPUSD-OTC
   assert.deepEqual(rules({}), ["Sin apuestas repetidas"], "comparte el dólar");
@@ -347,10 +349,50 @@ test("la IA puede vetar, pero si falla el robot sigue", async (t) => {
     await w.call("PUT", "/api/ajustes", { ...w.brad.db.settings(), aiVeto: true });
   };
   const a = await robot(t, "autonomo", ai(200));
-  assert.equal(a.signals()[0].outcome, "Vetada por la IA: Evento cercano");
+  assert.equal(a.signals()[0].outcome, "La IA la descartó: Evento cercano");
   assert.equal(a.fake.state.orders.length, 0);
   const b = await robot(t, "autonomo", ai(401));
   assert.equal(b.signals()[0].outcome, "Ejecutada");
+});
+
+test("en la práctica la IA deja su opinión, pero no frena la operación", async (t) => {
+  const w = await robot(t, "autonomo", async (x: World) => {
+    x.fake.state.veto = true;
+    x.fake.state.aiStatus = 200;
+    await x.call("PUT", "/api/ia/otro", { url: x.fake.base + "/v1", fast: "agil", strong: "potente" });
+    x.brad.db.run("UPDATE strategies SET origin='laboratorio' WHERE json_extract(data,'$.name')='Ruptura'");
+    x.brad.db.run("INSERT INTO lab_trials(strategy_id,signature,status,study,reason,started_at) SELECT id,'practica','en-prueba','{\"practice\":true}','','2026-01-01' FROM strategies WHERE json_extract(data,'$.name')='Ruptura'");
+  });
+  const s = w.signals()[0];
+  assert.deepEqual([s.outcome, s.ai, s.aiWhy], ["Ejecutada", "pasar", "Evento cercano"]);
+  assert.equal(w.fake.state.orders.length, 1);
+});
+
+test("la IA revisa las señales del robot sin pedirlo, se mide lo que descarta y si falla demasiado deja de frenar", async (t) => {
+  const own = (doubt: boolean) => async (w: World) => {
+    w.fake.state.veto = true;
+    w.fake.state.aiStatus = 200;
+    await w.call("PUT", "/api/ia/otro", { url: w.fake.base + "/v1", fast: "agil", strong: "potente" });
+    w.brad.db.run("UPDATE strategies SET origin='laboratorio' WHERE json_extract(data,'$.name')='Ruptura'");
+    if (doubt) for (let i = 0; i < 30; i++) w.brad.db.run("INSERT INTO signals(env,strategy_id,strategy_version,strategy_name,instrument_id,symbol,tf,candle_t,direction,price,checks,outcome,created_at,ai,shadow) SELECT 'demo',id,1,'x','iq:1','EURUSD',300,?,'alza',1,'[]','x','2026-01-01','pasar',0.85 FROM strategies LIMIT 1", i);
+  };
+  const a = await robot(t, "autonomo", own(false));
+  assert.equal(a.brad.db.settings().aiVeto, false);
+  const s = a.signals()[0];
+  assert.deepEqual([s.outcome, s.ai, s.aiWhy, s.shadow], ["La IA la descartó: Evento cercano", "pasar", "Evento cercano", null]);
+  assert.equal(a.fake.state.orders.length, 0);
+  // Pasada la duración, se anota cómo habría terminado.
+  a.fake.state.offset += 180_000;
+  const until = s.candleT + 60 * 2 + 5;
+  for (let i = 0; i < 80 && a.brad.hub.clock("iq:1") <= until; i++) await new Promise((r) => setTimeout(r, 100)); // llega la hora nueva del bróker
+  await a.brad.robot.settle();
+  assert.notEqual(a.signals()[0].shadow, null);
+  const m = (await a.call("GET", "/api/mercados")).body;
+  assert.equal(m.ai.pass.n, 1);
+  assert.ok(m.rows.length > 0 && !m.rows.some((r: { symbol: string }) => /OTC/.test(r.symbol)), "la pantalla de mercados no trae OTC");
+  const b = await robot(t, "autonomo", own(true));
+  const last = b.signals()[0];
+  assert.deepEqual([last.ai, last.outcome], ["pasar", "Ejecutada"], "opinó, pero sus descartes habrían ganado");
 });
 
 test("en REAL opera la versión autorizada aunque la estrategia cambie", async (t) => {

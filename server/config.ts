@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "1.3.0";
+export const VERSION = "2.0.0";
 
 export type Endpoints = {
   /** Página donde la persona inicia sesión y sitio dueño de la cookie. */

@@ -47,7 +47,7 @@ export function Escaner() {
   const cats = [...new Set((r.data ?? []).map((x) => x.category))];
   return (
     <Page
-      title="Escáner de mercados"
+      title="Escáner"
       note={"Lee " + s.data.open + " instrumentos abiertos cada " + s.settings.scanSeconds + " s, " + (s.data.source === "iqoption" ? "según IQ Option" : "con datos públicos de Binance") + ". Última lectura " + ago(s.data.lastScanAt) + "."}
       actions={
         <ActionButton icon={<RefreshCw />} action={() => post("/api/mercado/escanear")}>
@@ -166,7 +166,7 @@ export function Escaner() {
             </div>
             <div className="row end">
               <Button kind="primary" onClick={() => go("terminal?id=" + detail.id)}>
-                Abrir en Terminal
+                Abrir gráfico
               </Button>
             </div>
           </div>

@@ -23,7 +23,7 @@ export function Estrategias() {
   const set = (s: Strategy, env: "demo" | "real", on: boolean) => void post("/api/estrategias/" + s.id + "/activar", { env, on }).catch((e: unknown) => toast(errText(e), "error"));
   return (
     <Page
-      title="Estrategias"
+      title="Estrategias propias"
       note="La misma regla sirve para la prueba histórica y para operar. Cada edición crea una versión; REAL solo usa la que tú autorices. Ninguna ha demostrado ganar."
       actions={
         <Button kind="primary" icon={<Plus />} onClick={() => setEditing({ id: null, data: BLANK(), realVersion: null })}>
@@ -32,7 +32,7 @@ export function Estrategias() {
       }
     >
       <Wait r={r} />
-      {app.lab.on && <Banner tone="info">El laboratorio está encendido y maneja el robot en DEMO. Si activas aquí una estrategia tuya, operará al mismo tiempo.</Banner>}
+      {app.lab.on && <Banner tone="info">El robot autónomo está encendido en DEMO y maneja sus propias reglas. Si activas aquí una estrategia tuya, operará al mismo tiempo.</Banner>}
       <div className="card">
         <div className="scroll">
           <table className="table">
@@ -57,7 +57,7 @@ export function Estrategias() {
                 return (
                   <tr key={s.id}>
                     <td>
-                      <strong>{s.name}</strong> <span className="hint">v{s.version}</span> {s.origin === "laboratorio" && <Tag title="La maneja el laboratorio. Si la editas o la apagas, deja de medirla.">Laboratorio</Tag>}
+                      <strong>{s.name}</strong> <span className="hint">v{s.version}</span> {s.origin === "laboratorio" && <Tag title="La maneja el robot. Si la editas o la apagas, deja de medirla.">Del robot</Tag>}
                       <p className="hint">{paramText(s)}</p>
                     </td>
                     <td className="nowrap">
@@ -93,7 +93,7 @@ export function Estrategias() {
               })}
             </tbody>
           </table>
-          {r.data?.length === 0 && <p className="hint pad">{app.lab.on ? "No tienes estrategias. El laboratorio agregará aquí las que pasen su examen." : "No tienes estrategias. Crea una o enciende el laboratorio."}</p>}
+          {r.data?.length === 0 && <p className="hint pad">{app.lab.on ? "No tienes estrategias. El robot agregará aquí las que use." : "No tienes estrategias. Crea una o enciende el robot."}</p>}
         </div>
       </div>
       {editing && <Editor {...editing} onClose={() => setEditing(null)} />}

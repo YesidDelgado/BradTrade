@@ -13,7 +13,7 @@ import type { Notices } from "../notices.ts";
 import { pool } from "../quant/scanner.ts";
 import type { MarketInput, MarketMessage } from "./markets-worker.ts";
 import { BASE, marketRules, marketSignature, type MarketResult, type MarketSeries } from "./markets.ts";
-import { pack, type PackedOf } from "./study.ts";
+import { STUDY_MEMORY, pack, type PackedOf } from "./study.ts";
 
 /** Los más negociados de cada grupo, elegidos antes de medir. Siempre los mismos, para que dos estudios se puedan comparar. */
 const MARKETS: Record<MarketGroup, string[]> = {
@@ -80,7 +80,7 @@ export function createSurvey(deps: { db: Db; bus: Bus; hub: Hub; notices: Notice
   }
   const measure = (packed: PackedOf<MarketSeries>[], rules: MarketRule[], past: string[]) =>
     new Promise<MarketResult | null>((resolve, reject) => {
-      const w = (worker = new Worker(new URL("./markets-worker.ts", import.meta.url), { workerData: { packed, rules, past } satisfies MarketInput, transferList: packed.map((p) => p.data.buffer) }));
+      const w = (worker = new Worker(new URL("./markets-worker.ts", import.meta.url), { workerData: { packed, rules, past } satisfies MarketInput, transferList: packed.map((p) => p.data.buffer), resourceLimits: STUDY_MEMORY }));
       w.on("message", (m: MarketMessage) => ("result" in m ? resolve(m.result) : step("Midiendo reglas en otros mercados", m.done, m.total)));
       w.on("error", reject);
       w.on("exit", () => {

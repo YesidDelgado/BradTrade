@@ -104,16 +104,16 @@ export function createStrategies(db: Db, bus: Bus) {
     /** Para el laboratorio: crea y enciende o apaga las suyas, y solo en DEMO. REAL queda siempre en manos de la persona. */
     fromLab(raw: StrategyInput, note: string): Strategy {
       const s = add(raw, note, "laboratorio");
-      db.audit("robot", "El laboratorio creó " + s.name, note, "demo");
+      db.audit("robot", "El robot creó " + s.name, note, "demo");
       changed();
       return s;
     },
     labSwitch(id: number, on: boolean, why: string) {
       const s = get(id);
-      if (s.origin !== "laboratorio") throw new AppError("El laboratorio solo maneja sus propias estrategias.", 409);
+      if (s.origin !== "laboratorio") throw new AppError("El robot autónomo solo maneja sus propias estrategias.", 409);
       if (s.activeDemo === on) return;
       db.run("UPDATE strategies SET active_demo=? WHERE id=?", on ? 1 : 0, id);
-      db.audit("robot", (on ? "El laboratorio activó " : "El laboratorio apagó ") + s.name, why, "demo");
+      db.audit("robot", (on ? "El robot activó " : "El robot apagó ") + s.name, why, "demo");
       changed();
     },
     /** Quita de la lista una regla que el laboratorio retiró. Sus operaciones y su historia se conservan. */

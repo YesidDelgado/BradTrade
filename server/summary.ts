@@ -11,7 +11,7 @@ import { lasted, type Pulse } from "./pulse.ts";
 const DAY = 86_400_000;
 const money = (v: number) => v.toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const some = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
-const STATE = { operando: "Operando", esperando: "En espera", detenido: "Detenido", apagado: "Laboratorio apagado" };
+const STATE = { operando: "Operando", esperando: "En espera", detenido: "Detenido", apagado: "Robot autónomo apagado" };
 
 export function createSummary(deps: { db: Db; notices: Notices; lab: Lab; pulse: Pulse; brokers: Record<Env, IqConnector> }) {
   const { db, notices, lab, pulse, brokers } = deps;
@@ -35,8 +35,8 @@ export function createSummary(deps: { db: Db; notices: Notices; lab: Lab; pulse:
     }
     const s = db.get("SELECT count(*) n, coalesce(sum(tested),0) t, coalesce(sum(passed),0) p FROM lab_studies WHERE at>? AND at<=?", ...range)!;
     const gone = Number(db.get("SELECT count(*) n FROM lab_trials WHERE ended_at>? AND ended_at<=?", ...range)!.n);
-    if (Number(s.n)) out.push("Laboratorio: midió " + some(Number(s.t), "regla", "reglas") + "; " + (Number(s.p) ? some(Number(s.p), "pasó", "pasaron") : "ninguna pasó") + " el examen." + (gone ? " Retiró " + gone + "." : ""));
-    else if (gone) out.push("Laboratorio: retiró " + some(gone, "regla", "reglas") + ".");
+    if (Number(s.n)) out.push("Estudio: midió " + some(Number(s.t), "regla", "reglas") + "; " + (Number(s.p) ? some(Number(s.p), "pasó", "pasaron") : "ninguna pasó") + " el examen." + (gone ? " Retiró " + gone + "." : ""));
+    else if (gone) out.push("Robot: retiró " + some(gone, "regla", "reglas") + ".");
     const m = db.get("SELECT coalesce(sum(tested),0) t, coalesce(sum(passed),0) p FROM market_studies WHERE at>? AND at<=?", ...range)!;
     if (Number(m.t)) out.push("Otros mercados: midió " + Number(m.t) + " combinaciones; " + (Number(m.p) ? some(Number(m.p), "pasó", "pasaron") : "ninguna pasó") + " el examen.");
     const lost = pulse.gaps(from, to).reduce((a, g) => a + Math.min(g.to, to) - Math.max(g.from, from), 0);

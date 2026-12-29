@@ -24,13 +24,13 @@
   <a href="#privacidad">Privacidad</a>
 </p>
 
-![Terminal de BradTrade con precios públicos de Bitcoin](docs/assets/terminal.png)
+![Inicio de BradTrade con datos de demostración](docs/assets/inicio.png)
 
 > [!WARNING]
 > **Puedes perder todo lo que inviertas.** BradTrade no da asesoría financiera ni garantiza ganancias. No es un producto de IQ Option.
 
 > [!IMPORTANT]
-> **Ninguna estrategia ha demostrado ganar.** Se midieron 5.184 variantes de reglas con casi 10 meses de precios de IQ Option y ninguna superó lo que explica el azar. Tampoco ninguna de 5.525 combinaciones en forex, cripto, acciones, índices y materias primas, con años de precios y sus costos. La conexión y las órdenes ya se comprobaron en DEMO; en REAL no se ha enviado ninguna. El detalle está en [Avance y pendientes](docs/AVANCE.md).
+> **Ninguna estrategia ha demostrado ganar.** De más de 5.500 variantes de reglas medidas con casi 10 meses de precios de IQ Option, ninguna superó con claridad lo que explica el azar. El robot usa la que mejor resistió, y falta comprobarla en DEMO. Tampoco ninguna de 5.525 combinaciones en forex, cripto, acciones, índices y materias primas, con años de precios y sus costos. La conexión y las órdenes ya se comprobaron en DEMO; en REAL no se ha enviado ninguna. El detalle está en [Avance y pendientes](docs/AVANCE.md).
 
 ## Instalar
 
@@ -51,32 +51,33 @@ La guía completa, con los problemas comunes, está en [docs/INSTALACION.md](doc
 
 ## Primeros pasos
 
-1. **Explora sin conectar nada.** En **Más herramientas**, el escáner, los gráficos y las pruebas históricas funcionan con precios públicos de criptomonedas.
-2. **Conecta IQ Option.** En **Conector IQ Option**, pulsa **Iniciar sesión**. BradTrade no ve tu contraseña.
+1. **Explora sin conectar nada.** En **Ajustes**, el escáner, los gráficos y las pruebas históricas funcionan con precios públicos de criptomonedas.
+2. **Conecta IQ Option.** En **Inicio**, pulsa **Conectar** y luego **Iniciar sesión**. BradTrade no ve tu contraseña.
 3. **Pulsa Comprobar.** Revisa la conexión sin enviar órdenes. Si algo sale en rojo, no operes.
-4. **Enciende el laboratorio** desde **Inicio**. Estudia, prueba en DEMO y retira lo que falla, sin que tengas que aprobar nada.
-5. **Mira los resultados** en **Laboratorio** y **Operaciones**. Que pase horas sin operar es normal: espera a que una regla lo justifique.
+4. **Enciende el robot** desde **Inicio**. Analiza, consulta a la IA, opera en DEMO y cambia lo que falla, sin que tengas que aprobar nada.
+5. **Mira los resultados** en **Inicio** y **Operaciones**.
 
 ## Qué hace
 
 | Grupo | Sección | Para qué |
 | --- | --- | --- |
 | Principal | Inicio | Qué está pasando, el paso que sigue, saldo y límites del día |
-| | Laboratorio | Busca reglas, las prueba en DEMO y retira las que fallan. También estudia otros mercados, sin operar |
+| | Mercados en tendencia | Hacia dónde va cada par, su canal, sus patrones y qué tan cerca está de una entrada |
+| | Robot | Estudia, espera la entrada, consulta a la IA y opera solo en DEMO. Nunca usa OTC y solo opera reglas que ganaron en el historial |
 | | Operaciones y Resultados | Cada orden con su motivo, exportable a Excel, y el resultado por estrategia, instrumento y hora |
 | | Límites de riesgo | Monto, pérdidas máximas, horarios e instrumentos permitidos |
 | | Avisos | En la aplicación, Telegram, Google Chat y correo, con un resumen diario |
-| A mano | Terminal | Hasta 4 gráficos con indicadores y operación manual |
+| Ajustes, avanzado | Operar a mano | Hasta 4 gráficos con indicadores y operación manual |
 | | Escáner | Compara los mercados abiertos por condiciones técnicas |
-| | Robot | Opera tus estrategias en modo manual, asistido, semiautónomo o autónomo |
-| | Estrategias y Pruebas históricas | 9 reglas de entrada, medidas con velas que no se usaron para ajustarlas |
-| Información | Calendario y Noticias | Sesiones de mercado, eventos económicos y titulares |
-| | Agentes de IA | 8 agentes que explican, proponen o frenan. Ninguno envía órdenes |
-| Ajustes | Cuentas y Conector | DEMO y REAL por separado, sesión y comprobación de la conexión |
-| | Proveedores de IA | Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter, Ollama u otro compatible |
-| | Auditoría y Configuración | Registro de cambios, datos y copias de seguridad |
+| | Señales y modo | Opera tus propias estrategias en modo manual, asistido, semiautónomo o autónomo |
+| | Estrategias y Pruebas históricas | 10 reglas de entrada, medidas con velas que no se usaron para ajustarlas |
+| Información | Horarios y eventos, Noticias | Sesiones de mercado, eventos económicos y titulares |
+| | Preguntar a la IA | 8 agentes que explican, proponen o frenan. Ninguno envía órdenes |
+| Ajustes | Cuentas e IQ Option | DEMO y REAL por separado, sesión y comprobación de la conexión |
+| | Inteligencia artificial | Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter, Ollama u otro compatible |
+| | Registro y Aplicación | Registro de cambios, datos y copias de seguridad |
 
-![Inicio de BradTrade](docs/assets/inicio.png)
+![Gráfico para operar a mano, con datos de demostración](docs/assets/terminal.png)
 
 ![Escáner de mercados](docs/assets/escaner.png)
 

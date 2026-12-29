@@ -16,16 +16,19 @@ import type { Notices } from "./notices.ts";
 import { pool } from "./quant/scanner.ts";
 
 export type VetoInput = { strategy: Strategy; instrument: Instrument; direction: Signal["direction"]; checks: Signal["checks"]; env: Env };
+export type Advice = { enter: boolean; why: string };
+/** Con tantos descartes que habrían ganado, la IA opina pero deja de decidir. */
+const DOUBT = 30;
 type Saved = { status: RobotStatus; mode: AutonomyMode; since: string | null };
-type Found = { s: Strategy; i: Instrument; signalId: number; direction: Signal["direction"]; checks: Signal["checks"]; confirmations: number; candleT: number; validUntil: number };
+type Found = { s: Strategy; i: Instrument; signalId: number; direction: Signal["direction"]; checks: Signal["checks"]; confirmations: number; candleT: number; validUntil: number; /** La IA la aprobó. */ liked?: boolean };
 
-const toSignal = (r: Row): Signal => ({ id: Number(r.id), env: r.env as Env, strategyId: Number(r.strategy_id), strategyVersion: Number(r.strategy_version), strategyName: String(r.strategy_name), instrumentId: String(r.instrument_id), symbol: String(r.symbol), timeframe: Number(r.tf), candleT: Number(r.candle_t), direction: r.direction as Signal["direction"], price: Number(r.price), checks: JSON.parse(String(r.checks)) as Signal["checks"], outcome: String(r.outcome), createdAt: String(r.created_at) });
+const toSignal = (r: Row): Signal => ({ id: Number(r.id), env: r.env as Env, strategyId: Number(r.strategy_id), strategyVersion: Number(r.strategy_version), strategyName: String(r.strategy_name), instrumentId: String(r.instrument_id), symbol: String(r.symbol), timeframe: Number(r.tf), candleT: Number(r.candle_t), direction: r.direction as Signal["direction"], price: Number(r.price), checks: JSON.parse(String(r.checks)) as Signal["checks"], outcome: String(r.outcome), ai: r.ai as Signal["ai"], aiWhy: r.ai_why as string | null, shadow: r.shadow as number | null, createdAt: String(r.created_at) });
 /** La prueba histórica entra al abrir la vela siguiente: solo se evalúan velas recién cerradas y la orden debe salir enseguida. */
 export const readSec = (tf: number) => Math.min(15, Math.max(8, tf * 0.05));
 export const sendSec = (tf: number) => readSec(tf) + 10;
 const MAX_VETOES = 6;
 
-export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub; risk: Risk; account: Account; strategies: { active(env: Env): Strategy[] }; engine(): Engine; maxInstruments(): number; veto: ((v: VetoInput) => Promise<string | null>) | null; vetoOn(): boolean; /** El laboratorio está encendido: puede arrancar sin estrategias, porque las trae él. */ labOn(): boolean }) {
+export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub; risk: Risk; account: Account; strategies: { active(env: Env): Strategy[] }; engine(): Engine; maxInstruments(): number; /** Opinión de la IA sobre una señal; null si no respondió. */ advise(v: VetoInput): Promise<Advice | null>; aiReady(): boolean; /** La persona pidió que la IA revise también sus estrategias. */ vetoOn(): boolean; /** El laboratorio está encendido: puede arrancar sin estrategias, porque las trae él. */ labOn(): boolean; /** Regla de práctica: opera seguido, pero nunca le quita el turno a las demás. */ isPractice(strategyId: number): boolean }) {
   const { db, bus, notices, hub, risk, account, strategies } = deps;
   const load = (env: Env): Saved => ({ status: "detenido", mode: "manual", since: null, ...db.getSetting<Partial<Saved>>("robot." + env) });
   const state: Record<Env, Saved> = { demo: load("demo"), real: load("real") };
@@ -33,6 +36,7 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
   if (state.real.status === "activo" || state.real.status === "pausado") state.real = { ...state.real, status: "detenido", since: null };
   const seen = new Map<string, number>();
   let running: Promise<void> | null = null;
+  let settling: Promise<void> | null = null;
   let lastCycleAt: string | null = null;
   let lastCycleMs: number | null = null;
   let evaluated = 0;
@@ -86,8 +90,8 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
         const hit = prepare(s, c.closed)(n);
         if (!hit) return;
         const row = db.get(
-          "INSERT INTO signals(env,strategy_id,strategy_version,strategy_name,instrument_id,symbol,tf,candle_t,direction,price,checks,outcome,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id",
-          env, s.id, s.version, s.name, i.id, i.symbol, s.timeframe, last, hit.direction, c.closed[n].c, JSON.stringify(hit.checks), "Mostrada", now(),
+          "INSERT INTO signals(env,strategy_id,strategy_version,strategy_name,instrument_id,symbol,tf,candle_t,direction,price,checks,outcome,created_at,hold,payout) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id",
+          env, s.id, s.version, s.name, i.id, i.symbol, s.timeframe, last, hit.direction, c.closed[n].c, JSON.stringify(hit.checks), "Mostrada", now(), s.holdCandles, i.modes.find((m) => m.kind === s.mode)?.payout ?? null,
         );
         if (!row) return;
         // Si el robot opera solo, avisa la operación; una señal aparte sería ruido.
@@ -100,10 +104,18 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     if (found.length) bus.changed("senales");
     // Con varias señales a la vez, primero la de más condiciones cumplidas y luego la de mejor pago.
     const pay = (f: Found) => f.i.modes.find((m) => m.kind === f.s.mode)?.payout ?? 0;
-    found.sort((a, b) => b.confirmations - a.confirmations || pay(b) - pay(a));
+    found.sort((a, b) => Number(deps.isPractice(a.s.id)) - Number(deps.isPractice(b.s.id)) || b.confirmations - a.confirmations || pay(b) - pay(a));
     // Las consultas a la IA van juntas: en fila, las últimas saldrían tarde.
     const vetoes = found.map((f, k) => ask(env, f, k));
-    for (const [k, f] of found.entries()) {
+    // En la práctica la IA ordena, no frena: primero las que aprobó. La regla principal no espera a esto.
+    const main = [...found.entries()].filter(([, f]) => !deps.isPractice(f.s.id));
+    const later = [...found.entries()].filter(([, f]) => deps.isPractice(f.s.id));
+    const order = async function* () {
+      yield* main;
+      await Promise.allSettled(later.map(([k]) => vetoes[k]));
+      yield* later.sort(([, a], [, b]) => Number(b.liked ?? false) - Number(a.liked ?? false));
+    };
+    for await (const [k, f] of order()) {
       const outcome = await act(env, f, vetoes[k]).catch((e: unknown) => errorText(e));
       db.run("UPDATE signals SET outcome=? WHERE id=?", outcome.slice(0, 400), f.signalId);
       bus.changed("senales");
@@ -114,13 +126,47 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     message = failure;
   }
 
-  /** Opinión de la IA. Las estrategias del laboratorio no la piden: se mide la regla tal como se probó. */
+  /** Señales con opinión de la IA y resultado conocido, se hayan operado o no. */
+  function record(practice?: boolean) {
+    // La práctica se juzga aparte: no debe decidir si la IA frena a la regla principal.
+    const group = practice === undefined ? "" : " AND strategy_id " + (practice ? "" : "NOT ") + "IN (SELECT strategy_id FROM lab_trials WHERE json_extract(study,'$.practice')=1)";
+    const of = (ai: string) => {
+      const r = db.get("SELECT count(*) n, coalesce(sum(shadow>0),0) w, coalesce(sum(shadow),0) s FROM signals WHERE ai=? AND shadow IS NOT NULL" + group, ai)!;
+      return { n: Number(r.n), wins: Number(r.w), net: Math.round(Number(r.s) * 100) / 100 };
+    };
+    const pass = of("pasar");
+    return { enter: of("entrar"), pass, trusted: pass.n < DOUBT || pass.net <= 0 };
+  }
+  /** Anota cómo terminó cada señal que la IA revisó, por unidad arriesgada y con los precios del bróker. */
+  async function settle() {
+    const rows = db.all("SELECT id, instrument_id, tf, candle_t, direction, hold, payout FROM signals WHERE ai IS NOT NULL AND shadow IS NULL AND hold IS NOT NULL AND payout IS NOT NULL AND created_at>? ORDER BY id LIMIT 40", new Date(Date.now() - 2 * 86_400_000).toISOString());
+    let done = 0;
+    for (const r of rows) {
+      const tf = Number(r.tf);
+      // Con la hora del bróker, que es la de sus velas.
+      if (hub.clock(String(r.instrument_id)) < Number(r.candle_t) + tf * (Number(r.hold) + 1) + 5) continue;
+      const c = (await hub.candles(String(r.instrument_id), tf, 1000, 30_000).catch(() => null))?.closed;
+      const first = c?.find((x) => x.t === Number(r.candle_t) + tf);
+      const last = c?.find((x) => x.t === Number(r.candle_t) + tf * Number(r.hold));
+      if (!first || !last) continue;
+      const move = (last.c - first.o) * (r.direction === "alza" ? 1 : -1);
+      db.run("UPDATE signals SET shadow=? WHERE id=?", move > 0 ? Number(r.payout) : move < 0 ? -1 : 0, Number(r.id));
+      done++;
+    }
+    if (done) bus.changed("senales", "mercado");
+  }
+  /** La IA revisa cada señal del robot antes de operar. Si no responde a tiempo, decide la regla medida. */
   async function ask(env: Env, f: Found, k: number): Promise<string | null> {
     const st = state[env];
-    if (st.status !== "activo" || (st.mode !== "autonomo" && st.mode !== "semiautonomo") || !deps.vetoOn() || !deps.veto || f.s.origin === "laboratorio") return null;
+    const own = f.s.origin === "laboratorio";
+    if (st.status !== "activo" || (st.mode !== "autonomo" && st.mode !== "semiautonomo") || !deps.aiReady() || (!own && !deps.vetoOn())) return null;
     if (k >= MAX_VETOES) return "No se envió: había otras señales mejores";
-    const why = await deps.veto({ strategy: f.s, instrument: f.i, direction: f.direction, checks: f.checks, env });
-    return why && "Vetada por la IA: " + why;
+    const a = await deps.advise({ strategy: f.s, instrument: f.i, direction: f.direction, checks: f.checks, env });
+    if (!a) return null;
+    db.run("UPDATE signals SET ai=?, ai_why=? WHERE id=?", a.enter ? "entrar" : "pasar", a.why.slice(0, 300), f.signalId);
+    f.liked = a.enter;
+    if (deps.isPractice(f.s.id)) return null;
+    return a.enter || (own && !record(deps.isPractice(f.s.id)).trusted) ? null : "La IA la descartó: " + a.why;
   }
   async function act(env: Env, f: Found, veto: Promise<string | null>): Promise<string> {
     const st = state[env];
@@ -132,6 +178,7 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     const auto = st.mode !== "asistido";
     const no = await veto;
     if (no) return no;
+    if (deps.isPractice(f.s.id) && risk.usage(env).open >= Math.max(1, risk.config(env).maxOpen - 1)) return "No se envió: la práctica deja un lugar libre para la regla principal";
     // Pudo pausarse mientras la IA respondía.
     if (state[env].status !== "activo") return "Mostrada: robot en pausa";
     const o = await deps.engine().submit(
@@ -153,12 +200,17 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
       if (running || (s !== "activo" && s !== "pausado")) return;
       running = cycle(env).catch((e: unknown) => void (message = errorText(e))).finally(() => (running = null));
     },
-    idle: () => running ?? Promise.resolve(),
+    record,
+    settle: () => (settling ??= settle().catch(() => undefined).finally(() => (settling = null))),
+    idle: async () => {
+      await running;
+      await settling;
+    },
     start(env: Env) {
       if (env !== account.env()) throw new AppError("Cambia primero a ese entorno.", 409);
       if (state[env].status === "emergencia") throw new AppError("Hay una parada de emergencia. Rearma el robot primero.", 409);
       if (!strategies.active(env).length && !(env === "demo" && deps.labOn())) throw new AppError("Activa al menos una estrategia para " + env.toUpperCase() + ".", 409);
-      if (env === "real" && state.real.mode !== "manual" && !account.armed()) throw new AppError("Habilita la ejecución REAL en Cuentas o usa el modo Manual.", 409);
+      if (env === "real" && state.real.mode !== "manual" && !account.armed()) throw new AppError("Habilita la ejecución REAL en Ajustes, Cuentas o usa el modo Manual.", 409);
       set(env, "activo", "Inició el robot");
     },
     pause(env: Env) {
@@ -170,7 +222,7 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
       set(env, "detenido", "Detuvo el robot");
     },
     setMode(env: Env, mode: AutonomyMode) {
-      if (state[env].status === "activo" && env === "real" && mode !== "manual" && !account.armed()) throw new AppError("Habilita la ejecución REAL en Cuentas antes de usar ese modo.", 409);
+      if (state[env].status === "activo" && env === "real" && mode !== "manual" && !account.armed()) throw new AppError("Habilita la ejecución REAL en Ajustes, Cuentas antes de usar ese modo.", 409);
       state[env] = { ...state[env], mode };
       db.audit("yo", "Cambió el modo a " + label(mode), "", env);
       save(env);

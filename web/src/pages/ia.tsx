@@ -14,7 +14,7 @@ export function Ia() {
   const d = r.data;
   const open = d?.providers.find((p) => p.id === id);
   return (
-    <Page title="Proveedores de IA" note="La IA opina, resume y puede vetar. No calcula indicadores ni envía órdenes: sin ella, el robot sigue igual. Tus claves quedan cifradas en este equipo.">
+    <Page title="Inteligencia artificial" note="La IA opina, resume y puede vetar. No calcula indicadores ni envía órdenes: sin ella, el robot sigue igual. Tus claves quedan cifradas en este equipo.">
       <Wait r={r} />
       {d && (
         <>
