@@ -11,7 +11,7 @@ const EVERY_MS = 60_000;
 const REPORT_MS = 60 * 60_000;
 const CANDLES = 800;
 
-export function createRadar(deps: { db: Db; bus: Bus; hub: Hub; news: News; ai: Ai; record(): Pick<MarketState["ai"], "enter" | "pass" | "trusted">; on(): boolean }) {
+export function createRadar(deps: { db: Db; bus: Bus; hub: Hub; news: News; ai: Ai; record(): Pick<MarketState["ai"], "enter" | "pass">; on(): boolean }) {
   const { db, bus, hub, news, ai } = deps;
   const read = new Map<string, { at: string; reading: MarketReading | null }>();
   const stop = new AbortController();
@@ -83,7 +83,7 @@ export function createRadar(deps: { db: Db; bus: Bus; hub: Hub; news: News; ai: 
       const open = list.filter((r) => r.open).length;
       const next = list.filter((r) => !r.open && r.changesAt).map((r) => r.changesAt!).sort()[0] ?? null;
       const said = db.getSetting<{ text: string; at: string }>("mercados.lectura");
-      return { rows: list, open, opensAt: open ? null : next, ai: { ready: ai.summary().ready > 0, text: said?.text ?? null, at: said?.at ?? null, ...deps.record() } };
+      return { rows: list, open, opensAt: open ? null : next, ai: { ready: ai.summary().ready > 0, text: said?.text ?? null, at: said?.at ?? null, enter: deps.record().enter, pass: deps.record().pass } };
     },
     tick() {
       if (hub.source() !== "iqoption") return;

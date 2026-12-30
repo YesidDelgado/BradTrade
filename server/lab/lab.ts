@@ -8,10 +8,10 @@
 import { Worker } from "node:worker_threads";
 import { tool } from "ai";
 import { z } from "zod";
-import { breakevenFor, metrics } from "../../shared/stats.ts";
+import { breakevenFor, metrics, wilson } from "../../shared/stats.ts";
 import { PAIRS } from "../../shared/market.ts";
 import { KINDS, STRATEGIES } from "../../shared/strategies.ts";
-import { tfLabel, type LabActivity, type LabCandidate, type LabNote, type LabSegment, type LabRule, type LabState, type LabStudy, type LabTrial, type LabTrialStatus, type OptionKind } from "../../shared/types.ts";
+import { tfLabel, type LabActivity, type LabCandidate, type LabNote, type LabSegment, type LabRule, type LabState, type LabStudy, type LabTrial, type LabTrialStatus, type LabVerdict, type OptionKind } from "../../shared/types.ts";
 import type { Account } from "../account.ts";
 import type { Ai } from "../ai/providers.ts";
 import type { Bus } from "../bus.ts";
@@ -46,6 +46,11 @@ const HOUR = 3_600_000;
 const EXAM_DAYS = 150;
 /** Con esto se decide en DEMO. */
 export const TRIAL = { needed: 100, early: 20, maxLoss: 12, most: 300 };
+/**
+ * Certeza del 99 % para dar una regla por buena. Se revisa tras cada operación, y con el 95 % una regla que ni gana ni pierde
+ * lo lograba por suerte 9 de cada 100 veces; así, entre 2 y 3.
+ */
+const SURE = 2.58;
 const AGENT = "laboratorio";
 
 type Saved = { on: boolean; aiPerDay: number; seed: number; method: number };
@@ -53,11 +58,12 @@ export const ruleText = (r: LabRule) => STRATEGIES[r.kind].name + " (" + STRATEG
 const pc = (v: number | null) => (v === null ? "sin dato" : (v * 100).toFixed(1).replace(".", ",") + " %");
 
 /** Qué hacer con una regla según sus operaciones en DEMO. Las cuentas son por 1 unidad arriesgada. */
-export function judge(m: { trades: number; net: number; winLow: number | null; winHigh: number | null; breakeven: number | null }): { status: LabTrialStatus; reason: string } {
+export function judge(m: { trades: number; wins: number; losses: number; net: number; winLow: number | null; winHigh: number | null; breakeven: number | null }): { status: LabTrialStatus; reason: string } {
   const need = m.breakeven ?? 1;
   if (m.trades >= TRIAL.early && m.winHigh !== null && m.winHigh < need) return { status: "retirada", reason: "Con " + m.trades + " operaciones, su acierto ya no puede llegar al equilibrio de " + pc(need) + "." };
   if (m.net <= -TRIAL.maxLoss) return { status: "retirada", reason: "Perdió " + TRIAL.maxLoss + " veces el monto por operación." };
-  if (m.trades >= TRIAL.needed && m.winLow !== null && m.winLow > need) return { status: "con-evidencia", reason: "Con " + m.trades + " operaciones, su acierto supera el equilibrio de " + pc(need) + " aun en el peor caso del margen de error." };
+  const low = wilson(m.wins, m.wins + m.losses, SURE)?.[0] ?? 0;
+  if (m.trades >= TRIAL.needed && low > need) return { status: "con-evidencia", reason: "Con " + m.trades + " operaciones, su acierto supera el equilibrio de " + pc(need) + " aun en el peor caso del margen de error." };
   if (m.trades >= TRIAL.needed && m.net <= 0) return { status: "retirada", reason: "Tras " + m.trades + " operaciones no gana." };
   if (m.trades >= TRIAL.most) return { status: "retirada", reason: "Tras " + m.trades + " operaciones no se distingue del azar." };
   return { status: "en-prueba", reason: "" };
@@ -149,6 +155,16 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
     return say("esperando", "Sus mercados están cerrados.", Number.isFinite(next) ? new Date(next * 1000).toISOString() : null);
   }
 
+  /** La respuesta a "¿ya puedo pasar a REAL?". La práctica no cuenta: no tiene ventaja. */
+  function verdict(): LabVerdict {
+    const list = team().sort((a, b) => b.live.trades - a.live.trades);
+    const good = list.find((t) => t.status === "con-evidencia");
+    if (good) return { ready: true, title: "Hay evidencia para REAL", text: good.name + " acertó " + pc(good.live.winRate) + " en " + good.live.trades + " operaciones en DEMO y necesita " + pc(good.live.breakeven) + ". No garantiza ganancias: en REAL también puede perder. Pasarla es decisión tuya." };
+    const lead = list[0];
+    const text = !lead ? "Ninguna regla principal está a prueba ahora." : lead.live.trades < TRIAL.needed ? "La regla principal que más ha avanzado lleva " + lead.live.trades + " de " + TRIAL.needed + " operaciones en DEMO." : "La regla principal que más ha avanzado lleva " + lead.live.trades + " operaciones en DEMO, y la suerte todavía explica su resultado.";
+    return { ready: false, title: "Todavía no pases a REAL", text: text + " La práctica no cuenta. Te aviso cuando una lo demuestre." };
+  }
+
   function retire(t: LabTrial, reason: string) {
     db.run("UPDATE lab_trials SET status='retirada', reason=?, ended_at=? WHERE id=?", reason, now(), t.id);
     const s = strategies.list().find((x) => x.id === t.strategyId);
@@ -175,7 +191,13 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
         else if (j.status === "con-evidencia" && t.status !== "con-evidencia") {
           db.run("UPDATE lab_trials SET status='con-evidencia', reason=? WHERE id=?", j.reason, t.id);
           note("evidencia", t.name + " tiene evidencia", j.reason + " Sigue en DEMO. Pasarla a REAL es decisión tuya.");
-          notices.add({ kind: "ia", level: "aviso", title: t.name + " tiene evidencia en DEMO", body: j.reason, link: "laboratorio" });
+          notices.add({ kind: "ia", level: "aviso", title: t.name + " tiene evidencia en DEMO", body: j.reason + " No garantiza ganancias. BradTrade no la pasa a REAL: lo decides tú.", link: "laboratorio" });
+        } else if (t.status === "con-evidencia" && j.status === "en-prueba" && (m.winLow ?? 0) <= (m.breakeven ?? 1)) {
+          // Con menos exigencia que para ganarla: así no aparece y desaparece con cada operación.
+          const why = "Con " + m.trades + " operaciones, su acierto bajó a " + pc(m.winRate) + " y la suerte vuelve a explicarlo.";
+          db.run("UPDATE lab_trials SET status='en-prueba', reason='' WHERE id=?", t.id);
+          note("evidencia", t.name + " perdió su evidencia", why);
+          notices.add({ kind: "ia", level: "aviso", title: t.name + " ya no tiene evidencia para REAL", body: why, link: "laboratorio" });
         }
       }
     }
@@ -362,6 +384,7 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
 
   return {
     on: () => saved().on,
+    verdict,
     isPractice: (strategyId: number) => Boolean(db.get("SELECT 1 x FROM lab_trials WHERE strategy_id=? AND json_extract(study,'$.practice')=1", strategyId)),
     setPractice(on: boolean) {
       db.setSetting("laboratorio.practica", on);
@@ -375,7 +398,7 @@ export function createLab(deps: { db: Db; bus: Bus; hub: Hub; ai: Ai; account: A
       const t = db.get("SELECT count(*) n, coalesce(sum(tested),0) s FROM lab_studies")!;
       const tr = db.get("SELECT count(*) n, coalesce(sum(status='retirada'),0) r FROM lab_trials")!;
       return {
-        on: c.on, practice: practising(), activity: activity(), working, message, study: lastStudy(), nextStudyAt: c.on ? new Date(Math.max(Date.now(), nextAt(), retryAt)).toISOString() : null, trials: trials(), needed: TRIAL.needed,
+        on: c.on, verdict: verdict(), practice: practising(), activity: activity(), working, message, study: lastStudy(), nextStudyAt: c.on ? new Date(Math.max(Date.now(), nextAt(), retryAt)).toISOString() : null, trials: trials(), needed: TRIAL.needed,
         totals: { studies: Number(t.n), tested: Number(t.s), trials: Number(tr.n), retired: Number(tr.r) }, ai: { perDay: c.aiPerDay, today: aiToday(), ready: ai.summary().ready > 0 },
         notes: db.all("SELECT * FROM lab_notes ORDER BY id DESC LIMIT 60").map((r) => ({ id: Number(r.id), at: String(r.at), kind: r.kind as LabNote["kind"], title: String(r.title), body: String(r.body) })),
       };

@@ -3,10 +3,9 @@ import type { Metrics } from "./types.ts";
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/** Intervalo de Wilson al 95 %: dice cuánto puede moverse el acierto con esta cantidad de operaciones. */
-export function wilson(wins: number, n: number): [number, number] | null {
+/** Intervalo de Wilson, al 95 % si no se pide otro: dice cuánto puede moverse el acierto con esta cantidad de operaciones. */
+export function wilson(wins: number, n: number, z = 1.96): [number, number] | null {
   if (!n) return null;
-  const z = 1.96;
   const p = wins / n;
   const d = 1 + (z * z) / n;
   const mid = (p + (z * z) / (2 * n)) / d;

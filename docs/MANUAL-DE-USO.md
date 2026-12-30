@@ -25,11 +25,13 @@ En **Mercados** están los pares principales, primero los que tienen tendencia y
 1. **Estudia.** Cada 30 minutos mide unas 230 reglas con casi 10 meses de precios de 27 pares. La primera vez tarda más, porque descarga el historial.
 2. **Elige.** Solo opera, como máximo, 4 reglas que ganaron en los tres tramos del historial por separado. Si ninguna gana, no opera y sigue buscando.
 3. **Espera la entrada.** Su regla principal busca una tendencia de fondo y un retroceso que ya se salió del canal; entra a favor de la tendencia. Dura 15 o 30 minutos.
-4. **Consulta a la IA.** Recibe la tendencia, el canal, los niveles, los patrones y las noticias, y aprueba o descarta con su motivo. Si no responde en 7 segundos, decide la regla.
+4. **Consulta a la IA.** Recibe la tendencia, el canal, los niveles, los patrones y las noticias, y dice si está a favor o en contra, con su motivo. En DEMO queda anotado, pero no frena al robot: así se mide si la IA acierta.
 5. **Opera en DEMO** con el monto y los límites de riesgo de DEMO.
 6. **Cambia lo que falla.** Retira una regla si pierde con claridad tras 20 operaciones, si acumula una pérdida de 12 montos, si no gana al llegar a 100 o si deja de ganar en el historial.
 
-**Ganar en el historial no asegura ganar.** Con tantas reglas medidas, alguna gana por suerte. Por eso el robot opera solo en DEMO y no marca una regla **Con evidencia** hasta que lo demuestre con 100 operaciones.
+**Ganar en el historial no asegura ganar.** Con tantas reglas medidas, alguna gana por suerte. Por eso el robot opera solo en DEMO y no marca una regla **Con evidencia** hasta que lo demuestre con al menos 100 operaciones y 99 % de certeza.
+
+**¿Ya puedo pasar a REAL?** Lo dice **Inicio**, debajo del estado del robot: **Todavía no** o **Hay evidencia para REAL**. También llega en el resumen diario. Ni siquiera con evidencia está asegurado ganar, y BradTrade nunca cambia de cuenta solo.
 
 **Cuántas y cuándo:** unas 6 al día en promedio, y habrá días sin ninguna. Casi 9 de cada 10 entradas salen entre 1 a. m. y 11 a. m. de Colombia, así que conviene dejar el equipo encendido en la noche, sin suspenderse. Solo puede entrar en punto, y cuarto, y media y menos cuarto. Operar más seguido, en 1 o 5 minutos, perdió en todas las mediciones.
 

@@ -66,7 +66,7 @@ export async function startFake() {
     closed: [] as Msg[],
     /** Peticiones que recibió la IA y mensajes de Telegram. */
     ai: [] as Msg[],
-    aiStatus: 200,
+    aiStatus: 200, /** Lo que tarda la IA en responder, en milisegundos. */ aiWait: 0,
     veto: false,
     telegram: [] as Msg[],
     paused: false,
@@ -192,13 +192,14 @@ export async function startFake() {
       if (url.pathname === "/v1/chat/completions") {
         const b = JSON.parse(body) as Msg;
         s.ai.push(b);
+        const answer = (v: unknown) => void (s.aiWait ? setTimeout(() => json(v), s.aiWait) : json(v));
         if (s.aiStatus !== 200) return json({ error: { message: "falla de prueba" } }, s.aiStatus);
         const names: string[] = (b.tools ?? []).map((t: Msg) => t.function.name);
         const after = b.messages.at(-1).role === "tool";
         const args: Record<string, unknown> = { elegir: { agente: "riesgo" }, decidir: { entrar: !s.veto, motivo: "Evento cercano" }, confirmar: { ok: true }, proponer_reglas: { reglas: [{ tipo: "rsi", parametros: { periodo: 9, bajo: 25, alto: 75 }, horizonte: 0, confirmaciones: 1 }, { tipo: "inventada", parametros: {}, horizonte: 0, confirmaciones: 0 }, { tipo: "rsi", parametros: { periodo: 900 }, horizonte: 0, confirmaciones: 0 }], nota: "Probar RSI más corto." }, proponer: { id: "iq:1", modalidad: "turbo", direccion: "alza", minutos: 1, motivo: "Ruptura con volumen alto" }, riesgo: {} };
         const use = after ? undefined : Object.keys(args).find((k) => names.includes(k));
         const message = use ? { role: "assistant", content: null, tool_calls: [{ id: "t1", type: "function", function: { name: use, arguments: JSON.stringify(args[use]) } }] } : { role: "assistant", content: "Informe de prueba." };
-        return json({ id: "x", object: "chat.completion", created: 1, model: b.model, choices: [{ index: 0, message, finish_reason: use ? "tool_calls" : "stop" }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } });
+        return answer({ id: "x", object: "chat.completion", created: 1, model: b.model, choices: [{ index: 0, message, finish_reason: use ? "tool_calls" : "stop" }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } });
       }
       json({}, 404);
     });

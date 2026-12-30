@@ -43,6 +43,10 @@ export function createSummary(deps: { db: Db; notices: Notices; lab: Lab; pulse:
     if (lost) out.push("Estuvo detenido " + lasted(lost) + ".");
     const a = lab.state().activity;
     out.push("Ahora: " + STATE[a.state] + ". " + a.text);
+    if (lab.on()) {
+      const v = lab.verdict();
+      out.push(v.title + ". " + v.text);
+    }
     return out.join("\n");
   }
   /** Último corte que ya pasó. */

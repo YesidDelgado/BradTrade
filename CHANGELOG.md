@@ -1,5 +1,16 @@
 # Cambios
 
+## 2.1.1 (30 de diciembre de 2026)
+
+- **El robot usa todo el límite que le diste.** La práctica guardaba un lugar vacío y descartaba señales por ser muchas a la vez, aunque hubiera espacio. Ahora, si hay una entrada válida y un lugar libre, la toma. Los límites de dinero no cambian, ni la regla de no repetir divisa.
+- Si la IA tarda en opinar, la práctica no pierde la entrada: opera y la opinión se anota después.
+
+## 2.1.0 (30 de diciembre de 2026)
+
+- **¿Ya puedo pasar a REAL?** **Inicio** y el resumen diario responden **Todavía no** o **Hay evidencia para REAL**, y te avisa cuando cambia. BradTrade nunca cambia de cuenta solo.
+- Para dar una regla por buena se exige más certeza, 99 % en vez de 95 %. Antes, una regla que ni gana ni pierde lo lograba por suerte 9 de cada 100 veces; ahora, entre 2 y 3. Si después la pierde, lo dice.
+- **La IA ya no frena las reglas principales en DEMO.** Sigue opinando en cada señal y se mide si acierta. Las reglas principales juntan operaciones más rápido.
+
 ## 2.0.0 (29 de diciembre de 2026)
 
 **Interfaz nueva**

@@ -27,6 +27,8 @@ const toSignal = (r: Row): Signal => ({ id: Number(r.id), env: r.env as Env, str
 export const readSec = (tf: number) => Math.min(15, Math.max(8, tf * 0.05));
 export const sendSec = (tf: number) => readSec(tf) + 10;
 const MAX_VETOES = 6;
+/** Tiempo que se reserva para enviar las órdenes: la práctica no espera a la IA más allá de esto. */
+const SEND_MS = 10_000;
 
 export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub; risk: Risk; account: Account; strategies: { active(env: Env): Strategy[] }; engine(): Engine; maxInstruments(): number; /** Opinión de la IA sobre una señal; null si no respondió. */ advise(v: VetoInput): Promise<Advice | null>; aiReady(): boolean; /** La persona pidió que la IA revise también sus estrategias. */ vetoOn(): boolean; /** El laboratorio está encendido: puede arrancar sin estrategias, porque las trae él. */ labOn(): boolean; /** Regla de práctica: opera seguido, pero nunca le quita el turno a las demás. */ isPractice(strategyId: number): boolean }) {
   const { db, bus, notices, hub, risk, account, strategies } = deps;
@@ -107,19 +109,28 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     found.sort((a, b) => Number(deps.isPractice(a.s.id)) - Number(deps.isPractice(b.s.id)) || b.confirmations - a.confirmations || pay(b) - pay(a));
     // Las consultas a la IA van juntas: en fila, las últimas saldrían tarde.
     const vetoes = found.map((f, k) => ask(env, f, k));
-    // En la práctica la IA ordena, no frena: primero las que aprobó. La regla principal no espera a esto.
+    // En DEMO la IA opina sobre las reglas del robot, pero no las frena ni las demora: su orden sale cuando la midió el historial.
+    const free = (f: Found) => env === "demo" && f.s.origin === "laboratorio" && !deps.isPractice(f.s.id);
+    // En la práctica la IA ordena, no frena: primero las que aprobó a tiempo. La regla principal no espera a esto.
     const main = [...found.entries()].filter(([, f]) => !deps.isPractice(f.s.id));
     const later = [...found.entries()].filter(([, f]) => deps.isPractice(f.s.id));
     const order = async function* () {
       yield* main;
-      await Promise.allSettled(later.map(([k]) => vetoes[k]));
+      if (later.length) {
+        let timer: NodeJS.Timeout | undefined;
+        const enough = new Promise<void>((ok) => (timer = setTimeout(ok, Math.max(0, Math.min(...later.map(([, f]) => f.validUntil)) - SEND_MS - Date.now()))));
+        await Promise.race([Promise.allSettled(later.map(([k]) => vetoes[k])), enough]);
+        clearTimeout(timer);
+      }
       yield* later.sort(([, a], [, b]) => Number(b.liked ?? false) - Number(a.liked ?? false));
     };
     for await (const [k, f] of order()) {
-      const outcome = await act(env, f, vetoes[k]).catch((e: unknown) => errorText(e));
+      const outcome = await act(env, f, free(f) || deps.isPractice(f.s.id) ? Promise.resolve(null) : vetoes[k]).catch((e: unknown) => errorText(e));
       db.run("UPDATE signals SET outcome=? WHERE id=?", outcome.slice(0, 400), f.signalId);
       bus.changed("senales");
     }
+    await Promise.allSettled(vetoes);
+    if (found.length) bus.changed("senales");
     if (count) evaluated += count;
     lastCycleAt = now();
     lastCycleMs = Date.now() - started;
@@ -155,12 +166,13 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     }
     if (done) bus.changed("senales", "mercado");
   }
-  /** La IA revisa cada señal del robot antes de operar. Si no responde a tiempo, decide la regla medida. */
+  /** La IA revisa cada señal del robot. Si no responde a tiempo, decide la regla medida. En DEMO su opinión sobre las reglas del robot solo se anota. */
   async function ask(env: Env, f: Found, k: number): Promise<string | null> {
     const st = state[env];
     const own = f.s.origin === "laboratorio";
     if (st.status !== "activo" || (st.mode !== "autonomo" && st.mode !== "semiautonomo") || !deps.aiReady() || (!own && !deps.vetoOn())) return null;
-    if (k >= MAX_VETOES) return "No se envió: había otras señales mejores";
+    // En DEMO, la señal que no alcanza a consultarse también se intenta, sin opinión: si hay lugar, no se pierde.
+    if (k >= MAX_VETOES) return own && env === "demo" ? null : "No se envió: había otras señales mejores";
     const a = await deps.advise({ strategy: f.s, instrument: f.i, direction: f.direction, checks: f.checks, env });
     if (!a) return null;
     db.run("UPDATE signals SET ai=?, ai_why=? WHERE id=?", a.enter ? "entrar" : "pasar", a.why.slice(0, 300), f.signalId);
@@ -178,7 +190,11 @@ export function createRobot(deps: { db: Db; bus: Bus; notices: Notices; hub: Hub
     const auto = st.mode !== "asistido";
     const no = await veto;
     if (no) return no;
-    if (deps.isPractice(f.s.id) && risk.usage(env).open >= Math.max(1, risk.config(env).maxOpen - 1)) return "No se envió: la práctica deja un lugar libre para la regla principal";
+    if (deps.isPractice(f.s.id)) {
+      const u = risk.usage(env);
+      const c = risk.config(env);
+      if (u.open >= c.maxOpen || (c.sizing === "fijo" && u.exposure + c.amount > c.maxExposure)) return "No se envió: ya usa todo tu límite de operaciones abiertas (" + u.open + ")";
+    }
     // Pudo pausarse mientras la IA respondía.
     if (state[env].status !== "activo") return "Mostrada: robot en pausa";
     const o = await deps.engine().submit(

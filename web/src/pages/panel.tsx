@@ -7,7 +7,7 @@ import { post, put, useApi, useAppState } from "../api.ts";
 import { ago, envName, hm, hms, n, pct, signed, tone } from "../format.ts";
 import { go } from "../nav.ts";
 import { OrdersTable, Proposals } from "../orders.tsx";
-import { ActionButton, Button, Card, Page, Stat, Switch, useToast } from "../ui.tsx";
+import { ActionButton, Banner, Button, Card, Page, Stat, Switch, useToast } from "../ui.tsx";
 import { Resume, StartLab, Trials, until, useLab } from "./laboratorio.tsx";
 import { AiCard, MarketTable, openText, useMarkets } from "./mercados.tsx";
 
@@ -26,6 +26,11 @@ export function Panel() {
   return (
     <Page title="Inicio">
       <Now lab={lab} markets={markets} />
+      {lab?.on && s.env === "demo" && (
+        <Banner tone={lab.verdict.ready ? "info" : "warn"} action={lab.verdict.ready && <Button onClick={() => go("laboratorio")}>Ver la regla</Button>}>
+          <strong>{lab.verdict.title}.</strong> {lab.verdict.text}
+        </Banner>
+      )}
       <div className="stats">
         <Stat label={"Saldo " + envName(s.env)} value={b.balance === null ? "—" : n(b.balance) + " " + (b.currency ?? "")} note={b.balance === null ? "Conecta IQ Option" : "Leído " + ago(b.balanceAt)} />
         <Stat label="Hoy" value={signed(s.usage.pnl)} tone={tone(s.usage.pnl)} note={(s.usage.trades === 1 ? "1 operación" : s.usage.trades + " operaciones") + (live.length ? ", " + live.length + (live.length === 1 ? " abierta" : " abiertas") : "")} />

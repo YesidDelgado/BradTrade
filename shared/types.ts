@@ -457,8 +457,11 @@ export type LabTrial = { id: number; strategyId: number; name: string; rule: Lab
 export type LabNote = { id: number; at: string; kind: "estudio" | "prueba" | "retiro" | "evidencia" | "ia" | "sistema"; title: string; body: string };
 /** Si el robot opera ahora las reglas a prueba y, si no, por qué. until: cuándo abre su próximo mercado. */
 export type LabActivity = { state: "operando" | "esperando" | "detenido" | "apagado"; text: string; until: string | null };
+/** Si alguna regla ya demostró en DEMO que gana. Es solo un aviso: nada pasa a REAL por su cuenta. */
+export type LabVerdict = { ready: boolean; title: string; text: string };
 export type LabState = {
   on: boolean;
+  verdict: LabVerdict;
   /** Operar seguido en DEMO aunque el historial no le dé ventaja. */
   practice: boolean;
   activity: LabActivity;

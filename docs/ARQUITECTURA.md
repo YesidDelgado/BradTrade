@@ -44,7 +44,7 @@ La suerte se mide por día y no por operación, porque las señales del mismo d�
 
 - `shared/market.ts`: lectura de un par con velas de 5 minutos: tendencia en varios tiempos, canal, niveles, patrones y cercanía a una entrada. Usa los mismos parámetros que la regla de partida.
 - `server/market/radar.ts`: lee los pares cada minuto y pide a la IA un resumen cada hora.
-- `agents.advise` recibe esa lectura en el momento de la señal y responde entrar o pasar. `robot.ts` guarda la respuesta y su motivo, y `settle()` anota cómo terminó cada señal, operada o no. Con 30 descartes que habrían ganado, la IA deja de frenar.
+- `agents.advise` recibe esa lectura en el momento de la señal y responde entrar o pasar. `robot.ts` guarda la respuesta y su motivo, y `settle()` anota cómo terminó cada señal, operada o no. En DEMO la opinión no frena a las reglas del robot ni demora su orden. Si la persona lleva una de esas reglas a REAL, ahí sí puede frenarla, hasta juntar 30 descartes que habrían ganado.
 
 ## Avisos y Telegram
 

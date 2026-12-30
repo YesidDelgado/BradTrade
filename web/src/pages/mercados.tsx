@@ -162,7 +162,7 @@ export function AiCard({ m, limit = 4 }: { m: MarketState; limit?: number }) {
                 <div className="row wrap">
                   <strong>{s.symbol}</strong>
                   <SideTag o={s} />
-                  <Tag tone={s.ai === "entrar" ? "info" : "mute"}>{s.ai === "entrar" ? "Aprobó" : "Descartó"}</Tag>
+                  <Tag tone={s.ai === "entrar" ? "info" : "mute"}>{s.ai === "entrar" ? "A favor" : "En contra"}</Tag>
                   <span className="hint">{hm(s.createdAt)}</span>
                 </div>
                 <p className="hint">{s.aiWhy}</p>
@@ -173,7 +173,7 @@ export function AiCard({ m, limit = 4 }: { m: MarketState; limit?: number }) {
         </ul>
       )}
       <p className="hint">
-        Lo que aprobó: {score(m.ai.enter)}. Lo que descartó: {score(m.ai.pass)}.{!m.ai.trusted && " Sus descartes habrían ganado: por ahora opina, pero no frena operaciones."}
+        A favor: {score(m.ai.enter)}. En contra: {score(m.ai.pass)}. En DEMO la IA opina, pero no frena al robot.
       </p>
     </Card>
   );

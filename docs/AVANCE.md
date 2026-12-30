@@ -1,6 +1,6 @@
 # Avance y pendientes
 
-Estado al 29 de diciembre de 2026, versión 2.0.0.
+Estado al 30 de diciembre de 2026, versión 2.1.1.
 
 ## Comprobado
 
@@ -75,6 +75,16 @@ El 29 de diciembre se midió algo distinto a las reglas fijas: un modelo estadí
 - A 15, 30 y 60 minutos no ganó.
 
 No se incluyó en BradTrade.
+
+### ¿Se puede acertar 80 %?
+
+El 30 de diciembre se buscó en los 27 pares, a 5, 15, 30 y 60 minutos: cerca de 2 millones de combinaciones de tres señales entre 16.
+
+- 192 acertaron 80 % o más en la primera mitad del historial. **Esas mismas acertaron 50 % en la segunda.** Hacen falta entre 53 y 55 %.
+- Con resultados al azar también salieron 127. El 80 % era suerte.
+- Un modelo que junta todas las señales acertó entre 46 y 56 % en sus entradas más seguras, sin mantenerse de una duración a otra.
+
+Una meta de 80 % no tiene respaldo en estos precios.
 
 ### Seguir la tendencia en cripto (Simulador de Bitcoin)
 

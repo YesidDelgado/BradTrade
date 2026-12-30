@@ -77,5 +77,5 @@ export type MarketState = {
   open: number;
   /** Próxima apertura, si todo está cerrado. */
   opensAt: string | null;
-  ai: { ready: boolean; text: string | null; at: string | null; /** Señales que la IA aprobó y descartó, con su resultado aunque no se operaran. */ enter: AiRecord; pass: AiRecord; /** Falso si sus descartes habrían ganado: entonces opina, pero no decide. */ trusted: boolean };
+  ai: { ready: boolean; text: string | null; at: string | null; /** Señales que la IA aprobó y las que no, con su resultado aunque no se operaran. */ enter: AiRecord; pass: AiRecord };
 };

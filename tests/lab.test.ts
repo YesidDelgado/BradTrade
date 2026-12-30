@@ -13,7 +13,7 @@ const DAY = [[0, 86_400]] as [number, number][];
 const market = (n = 4000): Series[] => [0, 7, 19].map((k) => ({ id: "iq:" + k, symbol: "P" + k, candles: series(n, 300, 1_700_000_100 + k * 86_400).map((c) => ({ ...c, t: c.t - k * 86_400 })), offers: { turbo: { payout: 0.87, schedule: DAY }, binary: { payout: 0.87, schedule: DAY } } }));
 const m = (trades: number, wins: number, payout = 0.87) => {
   const [winLow, winHigh] = wilson(wins, trades)!;
-  return { trades, net: wins * payout - (trades - wins), winLow, winHigh, breakeven: 1 / (1 + payout) };
+  return { trades, wins, losses: trades - wins, net: wins * payout - (trades - wins), winLow, winHigh, breakeven: 1 / (1 + payout) };
 };
 
 test("laboratorio: el catálogo se repite con la misma semilla y solo trae duraciones que existen", () => {
@@ -64,7 +64,8 @@ test("laboratorio: retira lo que pierde, espera cuando falta y pide mucho para d
   assert.equal(judge(m(60, 24)).status, "retirada", "perdió el tope");
   assert.equal(judge(m(TRIAL.needed, 53)).status, "retirada", "no gana");
   assert.equal(judge(m(TRIAL.needed, 58)).status, "en-prueba", "gana, pero cabe en el azar");
-  assert.equal(judge(m(TRIAL.needed, 66)).status, "con-evidencia");
+  assert.equal(judge(m(TRIAL.needed, 66)).status, "en-prueba", "con 95 % de certeza no alcanza: se mira muchas veces");
+  assert.equal(judge(m(TRIAL.needed, 67)).status, "con-evidencia");
   assert.equal(judge(m(TRIAL.most, 165)).status, "retirada");
 });
 
@@ -285,6 +286,42 @@ test("robot: la práctica opera desde el primer momento, solo en DEMO y sin OTC,
   assert.ok(!w.brad.strategies.active("demo").some((x) => x.id === p.strategyId));
   await w.call("PUT", "/api/laboratorio/practica", { on: true });
   assert.equal((await lab()).trials.filter((x) => x.study.practice && x.status === "en-prueba").length, 2);
+});
+
+test("robot: dice si hay evidencia para REAL, avisa una vez, la quita si se pierde y nunca cambia de cuenta", async (t) => {
+  const { w, lab } = await randomWorld(t);
+  w.brad.db.setSetting("laboratorio.practica", true);
+  await w.call("POST", "/api/laboratorio/encender");
+  w.brad.lab.tick();
+  await w.brad.lab.idle();
+  const practice = (await lab()).trials.find((x) => x.study.practice)!;
+  const add = (id: number, n: number, won: boolean, tag: string) => {
+    for (let i = 0; i < n; i++) w.brad.db.run("INSERT INTO orders(key,env,origin,status,instrument_id,symbol,mode,direction,amount,currency,payout,duration,strategy_id,reason,risk,result,pnl,created_at,closed_at) VALUES(?,'demo','robot','cerrada','iq:1','EURUSD','binary','alza',2,'USD',0.87,900,?,'','[]',?,?,'2026-01-01','2026-01-01')", tag + i, id, won ? "ganada" : "perdida", won ? 1.74 : -2);
+  };
+  add(practice.strategyId, 120, true, "p");
+  w.brad.lab.tick();
+  assert.equal((await lab()).verdict.ready, false, "la práctica no cuenta aunque gane");
+  // La misma regla, como principal.
+  w.brad.db.run("UPDATE lab_trials SET study=json_set(json_remove(study,'$.practice'),'$.passed',json('true')) WHERE id=?", practice.id);
+  w.brad.db.run("DELETE FROM orders WHERE strategy_id=?", practice.strategyId);
+  assert.match((await lab()).verdict.text, /lleva 0 de 100/);
+  add(practice.strategyId, 70, true, "g");
+  add(practice.strategyId, 30, false, "l");
+  w.brad.lab.tick();
+  w.brad.lab.tick();
+  let v = (await lab()).verdict;
+  assert.deepEqual([v.ready, v.title], [true, "Hay evidencia para REAL"]);
+  assert.match(v.text, /70,0 % en 100 .*No garantiza/);
+  const sent = (what: RegExp) => w.brad.notices.list().filter((x) => what.test(x.title)).length;
+  assert.equal(sent(/tiene evidencia en DEMO/), 1);
+  assert.match(w.brad.summary.build(), /Hay evidencia para REAL/);
+  assert.equal(w.brad.account.env(), "demo");
+  assert.equal(w.brad.strategies.active("real").length, 0);
+  add(practice.strategyId, 20, false, "m");
+  w.brad.lab.tick();
+  v = (await lab()).verdict;
+  assert.equal(v.ready, false);
+  assert.equal(sent(/ya no tiene evidencia/), 1);
 });
 
 test("robot: la reserva es variada y no repite lo que ya operó", () => {

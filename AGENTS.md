@@ -23,7 +23,7 @@ Aplicación local de trading algorítmico: servidor Fastify en TypeScript (Node 
 3. BradTrade abre siempre en DEMO y con REAL bloqueada. Nada cambia de cuenta por su cuenta. El conector de cada entorno solo usa su tipo de saldo.
 4. REAL solo admite modalidades con una operación ya cerrada en DEMO y la versión de estrategia autorizada.
 5. Sin martingala: el monto nunca depende de haber perdido.
-6. La IA lee, explica, propone o veta. No calcula indicadores, no ve claves ni sesiones y no tiene herramienta para enviar o aprobar. Puede sugerir reglas al robot; decide la medición.
+6. La IA lee, explica, propone o veta. En DEMO su opinión sobre las reglas del robot se anota, pero no las frena. No calcula indicadores, no ve claves ni sesiones y no tiene herramienta para enviar o aprobar. Puede sugerir reglas al robot; decide la medición.
    Por Telegram solo se consulta o se para: nunca se opera, se rearma ni se cambia de cuenta.
    El aprendizaje crea, activa y retira solo sus propias estrategias y solo en DEMO. No opera OTC ni reglas que perdieron en el historial, salvo la de práctica: la persona la pidió para ver operar al robot, va marcada, se puede apagar y sus resultados se muestran aparte. Lo que no ha demostrado ventaja nunca llega a REAL.
 7. Las claves y la sesión no se escriben en claro, ni en registros, ni se devuelven a la interfaz.
